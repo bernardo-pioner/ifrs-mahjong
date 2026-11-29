@@ -31,8 +31,18 @@ $eventoId = (int) ($match['evento_id'] ?? 0);
     <article class="event-form-card">
         <div class="event-details">
             <div class="event-detail">
-                <span><strong>Modalidade:</strong> <?= e($modalidade) ?></span>
+                <span><strong>Tipo de partida:</strong> <?= e($modalidade) ?></span>
             </div>
+            <?php if (isset($match['pontuacao_inicial']) && $match['pontuacao_inicial'] !== null): ?>
+                <div class="event-detail">
+                    <span><strong>Pontuação inicial:</strong> <?= e(formatarPontuacao($match['pontuacao_inicial'])) ?></span>
+                </div>
+            <?php endif; ?>
+            <?php if (isset($match['palitos_riichi']) && $match['palitos_riichi'] !== null): ?>
+                <div class="event-detail">
+                    <span><strong>Palitos de riichi restantes:</strong> <?= (int) $match['palitos_riichi'] ?></span>
+                </div>
+            <?php endif; ?>
             <div class="event-detail">
                 <span><strong>Registrada em:</strong> <?= e($quando) ?></span>
             </div>
@@ -72,5 +82,15 @@ $eventoId = (int) ($match['evento_id'] ?? 0);
                 </tbody>
             </table>
         </div>
+
+        <?php if (!empty($match['foto'])): ?>
+            <div class="event-form-divider"></div>
+            <div class="form-field">
+                <span class="file-field-label">Foto da partida</span>
+                <div class="event-photo-post-image">
+                    <img src="<?= e((string) $match['foto']) ?>" alt="Foto da partida">
+                </div>
+            </div>
+        <?php endif; ?>
     </article>
 </section>

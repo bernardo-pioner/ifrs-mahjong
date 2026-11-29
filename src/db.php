@@ -416,6 +416,21 @@ function atualizarPartidasEvento(PDO $pdo): bool
         $changed = true;
     }
 
+    if (!isset($partidas['pontuacao_inicial'])) {
+        $pdo->exec('ALTER TABLE partidas ADD COLUMN pontuacao_inicial INTEGER');
+        $changed = true;
+    }
+
+    if (!isset($partidas['palitos_riichi'])) {
+        $pdo->exec('ALTER TABLE partidas ADD COLUMN palitos_riichi INTEGER');
+        $changed = true;
+    }
+
+    if (!isset($partidas['foto'])) {
+        $pdo->exec('ALTER TABLE partidas ADD COLUMN foto TEXT');
+        $changed = true;
+    }
+
     $pdo->exec(
         'UPDATE partidas
          SET evento_id = (

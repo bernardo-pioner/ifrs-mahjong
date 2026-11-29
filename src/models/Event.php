@@ -471,6 +471,56 @@ final class Event
         ]);
     }
 
+    /** @return array{path: ?string, error: ?string} */
+    public static function storePhotoUpload(int $eventoId, int $userId, string $field = 'foto'): array
+    {
+        if (!isset($_FILES[$field]) || !is_array($_FILES[$field])) {
+            return ['path' => null, 'error' => 'Escolha uma foto.'];
+        }
+
+        $error = (int) ($_FILES[$field]['error'] ?? UPLOAD_ERR_NO_FILE);
+        if ($error === UPLOAD_ERR_NO_FILE) {
+            return ['path' => null, 'error' => 'Escolha uma foto.'];
+        }
+        if ($error !== UPLOAD_ERR_OK) {
+            return ['path' => null, 'error' => 'Não foi possível enviar a foto. Tente novamente.'];
+        }
+
+        $tmp = (string) ($_FILES[$field]['tmp_name'] ?? '');
+        $size = (int) ($_FILES[$field]['size'] ?? 0);
+        if ($tmp === '' || !is_uploaded_file($tmp) || $size <= 0) {
+            return ['path' => null, 'error' => 'Arquivo de foto inválido.'];
+        }
+        if ($size > 5 * 1024 * 1024) {
+            return ['path' => null, 'error' => 'A foto deve ter no máximo 5 MB.'];
+        }
+
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        $mime = (string) $finfo->file($tmp);
+        $extensions = [
+            'image/jpeg' => 'jpg',
+            'image/png' => 'png',
+            'image/webp' => 'webp',
+            'image/gif' => 'gif',
+        ];
+        if (!isset($extensions[$mime])) {
+            return ['path' => null, 'error' => 'Use uma imagem JPG, PNG, WEBP ou GIF.'];
+        }
+
+        $directory = ROOT_PATH . '/public/uploads/eventos';
+        if (!is_dir($directory) && !mkdir($directory, 0755, true) && !is_dir($directory)) {
+            return ['path' => null, 'error' => 'Não foi possível salvar a foto.'];
+        }
+
+        $filename = $eventoId . '-' . $userId . '-' . bin2hex(random_bytes(8)) . '.' . $extensions[$mime];
+        $destination = $directory . '/' . $filename;
+        if (!move_uploaded_file($tmp, $destination)) {
+            return ['path' => null, 'error' => 'Não foi possível salvar a foto.'];
+        }
+
+        return ['path' => '/uploads/eventos/' . $filename, 'error' => null];
+    }
+
     public static function deletePhoto(int $eventoId, int $photoId, int $usuarioId, bool $asManager): ?string
     {
         $stmt = db()->prepare(

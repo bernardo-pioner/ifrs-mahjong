@@ -2,12 +2,14 @@
 /** @var array<string, mixed> $evento */
 /** @var list<array{id: int, username: string, name: string}> $choices */
 /** @var list<string> $errors */
-/** @var array{modalidade: string, seats: list<array{jogador: string, convidado: string, pontuacao: string}>} $old */
+/** @var array{modalidade: string, pontuacao_inicial?: string, palitos_riichi?: string, seats: list<array{jogador: string, convidado: string, pontuacao: string}>} $old */
 /** @var bool $selfListed */
 
 $formats = matchFormatOptions();
 $modalidade = (string) ($old['modalidade'] ?? '');
 $seatCount = isset($formats[$modalidade]) ? matchFormatSeatCount($modalidade) : 0;
+$pontuacaoInicial = (string) ($old['pontuacao_inicial'] ?? '');
+$palitosRiichi = (string) ($old['palitos_riichi'] ?? '0');
 $seats = $old['seats'] ?? [];
 $eventoId = (int) $evento['id'];
 $userId = (int) ($user['id'] ?? 0);
@@ -51,7 +53,7 @@ foreach ($choices as $choice) {
             <?= csrfField() ?>
 
             <div class="form-field">
-                <label for="modalidade">Modalidade</label>
+                <label for="modalidade">Tipo de partida</label>
                 <select id="modalidade" name="modalidade" required>
                     <option value="" <?= $modalidade === '' ? 'selected' : '' ?>>Selecione</option>
                     <?php foreach ($formats as $valor => $rotulo): ?>
@@ -63,6 +65,21 @@ foreach ($choices as $choice) {
             </div>
 
             <div id="match-seats" <?= $seatCount > 0 ? '' : 'hidden' ?>>
+                <div class="form-field">
+                    <label for="pontuacao_inicial">Pontuação inicial</label>
+                    <input
+                        id="pontuacao_inicial"
+                        name="pontuacao_inicial"
+                        type="text"
+                        inputmode="numeric"
+                        pattern="\d+"
+                        autocomplete="off"
+                        placeholder="Ex.: 25000"
+                        value="<?= e($pontuacaoInicial) ?>"
+                        <?= $seatCount > 0 ? 'required' : '' ?>
+                    >
+                </div>
+
                 <div class="match-seats">
                     <?php for ($i = 0; $i < 4; $i++): ?>
                         <?php
@@ -123,10 +140,11 @@ foreach ($choices as $choice) {
                             <label class="match-score">
                                 <span>Pontuação</span>
                                 <input
-                                    type="number"
+                                    type="text"
                                     name="jogadores[<?= $i ?>][pontuacao]"
-                                    step="1"
                                     inputmode="numeric"
+                                    pattern="[+-]?\d+"
+                                    autocomplete="off"
                                     value="<?= e($pontuacao) ?>"
                                     data-score
                                     <?= $ativo ? 'required' : '' ?>
@@ -140,8 +158,26 @@ foreach ($choices as $choice) {
                         </fieldset>
                     <?php endfor; ?>
                 </div>
-                <p class="hint">O primeiro lugar é o seu. Busque os outros pelo apelido ou pelo nome. Use Convidado para quem ainda não tem cadastro.</p>
+
+                <div class="form-field">
+                    <label for="palitos_riichi">Palitos de riichi restantes?</label>
+                    <select
+                        id="palitos_riichi"
+                        name="palitos_riichi"
+                        <?= $seatCount > 0 ? 'required' : '' ?>
+                    >
+                        <?php $maxPalitos = $seatCount > 0 ? $seatCount : 4; ?>
+                        <?php for ($p = 0; $p <= $maxPalitos; $p++): ?>
+                            <option value="<?= $p ?>" <?= (string) $p === $palitosRiichi ? 'selected' : '' ?>>
+                                <?= $p ?>
+                            </option>
+                        <?php endfor; ?>
+                    </select>
+                    <p class="hint">Cada palito restante corresponde a 1.000 pontos.</p>
+                </div>
             </div>
+
+            <div class="flash flash-error" id="match-score-error" role="alert" data-static hidden></div>
 
             <div class="event-form-actions">
                 <a class="button button-secondary" href="/eventos/<?= $eventoId ?>">Cancelar</a>
@@ -156,12 +192,16 @@ foreach ($choices as $choice) {
         const form = document.getElementById('match-form');
         const modalidade = document.getElementById('modalidade');
         const seatsWrap = document.getElementById('match-seats');
+        const pontuacaoInicial = document.getElementById('pontuacao_inicial');
+        const palitosRiichi = document.getElementById('palitos_riichi');
+        const scoreError = document.getElementById('match-score-error');
         const players = <?= json_encode(array_values($choiceById), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
         if (!form || !modalidade || !seatsWrap) {
             return;
         }
 
         const seats = Array.prototype.slice.call(form.querySelectorAll('[data-seat]'));
+        let submitAttempted = false;
 
         function fold(value) {
             return (value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -335,10 +375,98 @@ foreach ($choices as $choice) {
             sync();
         }
 
+        function syncPalitos(count) {
+            if (!palitosRiichi) {
+                return;
+            }
+            const current = palitosRiichi.value;
+            palitosRiichi.innerHTML = '';
+            const max = count > 0 ? count : 4;
+            for (let i = 0; i <= max; i++) {
+                const option = document.createElement('option');
+                option.value = String(i);
+                option.textContent = String(i);
+                palitosRiichi.appendChild(option);
+            }
+            const parsed = parseInt(current, 10);
+            if (!isNaN(parsed) && parsed >= 0 && parsed <= max) {
+                palitosRiichi.value = String(parsed);
+            } else {
+                palitosRiichi.value = '0';
+            }
+            palitosRiichi.required = count > 0;
+        }
+
+        function formatPoints(value) {
+            return Number(value).toLocaleString('pt-BR');
+        }
+
+        function parseInteger(value) {
+            const text = String(value || '').trim();
+            if (!/^[+-]?\d+$/.test(text)) {
+                return null;
+            }
+            const num = parseInt(text, 10);
+            return Number.isSafeInteger(num) ? num : null;
+        }
+
+        function validatePoints(force) {
+            if (!scoreError) {
+                return true;
+            }
+            if (!force || modalidade.value === '') {
+                scoreError.hidden = true;
+                scoreError.textContent = '';
+                return true;
+            }
+
+            const count = seatCount(modalidade.value);
+            const inicial = pontuacaoInicial ? parseInteger(pontuacaoInicial.value) : null;
+            const palitos = palitosRiichi ? parseInteger(palitosRiichi.value) : 0;
+
+            let somaJogadores = 0;
+            let todosPreenchidos = true;
+            for (let i = 0; i < count; i++) {
+                const scoreInput = seats[i] ? seats[i].querySelector('[data-score]') : null;
+                const valor = scoreInput ? parseInteger(scoreInput.value) : null;
+                if (valor === null) {
+                    todosPreenchidos = false;
+                } else {
+                    somaJogadores += valor;
+                }
+            }
+
+            if (inicial === null || inicial < 0 || palitos === null || palitos < 0 || palitos > count || !todosPreenchidos) {
+                scoreError.textContent = 'Preencha a pontuação inicial, todas as pontuações dos jogadores e os palitos de riichi restantes.';
+                scoreError.hidden = false;
+                return false;
+            }
+
+            const esperada = inicial * count;
+            const total = somaJogadores + (palitos * 1000);
+            if (total !== esperada) {
+                scoreError.textContent = 'Pontuação inválida! A somatória total é '
+                    + formatPoints(total)
+                    + ' pontos, mas a somatória esperada é '
+                    + formatPoints(esperada)
+                    + ' pontos.';
+                scoreError.hidden = false;
+                return false;
+            }
+
+            scoreError.hidden = true;
+            scoreError.textContent = '';
+            return true;
+        }
+
         function sync() {
             const chosen = modalidade.value !== '';
             seatsWrap.hidden = !chosen;
             const count = chosen ? seatCount(modalidade.value) : 0;
+            if (pontuacaoInicial) {
+                pontuacaoInicial.required = chosen;
+            }
+            syncPalitos(count);
             seats.forEach(function (seat, index) {
                 const active = index < count;
                 seat.hidden = !active;
@@ -352,6 +480,7 @@ foreach ($choices as $choice) {
                     guestName.required = active && player && player.value === 'convidado';
                 }
             });
+            validatePoints(submitAttempted);
         }
 
         function canonicalScore(value) {
@@ -363,14 +492,37 @@ foreach ($choices as $choice) {
         }
 
         function normalizeScores() {
+            if (pontuacaoInicial) {
+                pontuacaoInicial.value = canonicalScore(pontuacaoInicial.value);
+            }
             form.querySelectorAll('[data-score]').forEach(function (score) {
                 score.value = canonicalScore(score.value);
             });
         }
 
+        if (pontuacaoInicial) {
+            pontuacaoInicial.addEventListener('input', function () {
+                validatePoints(submitAttempted);
+            });
+            pontuacaoInicial.addEventListener('change', function () {
+                pontuacaoInicial.value = canonicalScore(pontuacaoInicial.value);
+                validatePoints(submitAttempted);
+            });
+        }
+
+        if (palitosRiichi) {
+            palitosRiichi.addEventListener('change', function () {
+                validatePoints(submitAttempted);
+            });
+        }
+
         form.querySelectorAll('[data-score]').forEach(function (score) {
+            score.addEventListener('input', function () {
+                validatePoints(submitAttempted);
+            });
             score.addEventListener('change', function () {
                 score.value = canonicalScore(score.value);
+                validatePoints(submitAttempted);
             });
         });
 
@@ -378,6 +530,17 @@ foreach ($choices as $choice) {
         if (submitButton) {
             submitButton.addEventListener('click', normalizeScores);
         }
+
+        form.addEventListener('submit', function (event) {
+            submitAttempted = true;
+            normalizeScores();
+            if (!validatePoints(true)) {
+                event.preventDefault();
+                if (scoreError && !scoreError.hidden) {
+                    scoreError.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                }
+            }
+        });
 
         modalidade.addEventListener('change', function () {
             closeResults(null);

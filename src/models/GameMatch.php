@@ -67,7 +67,8 @@ final class GameMatch
     public static function find(int $id): ?array
     {
         $stmt = db()->prepare(
-            'SELECT p.id, p.formato, p.modalidade, p.criada_em, p.evento_id,
+            'SELECT p.id, p.formato, p.modalidade, p.pontuacao_inicial, p.palitos_riichi,
+                    p.foto, p.criada_em, p.evento_id,
                     e.titulo AS evento, e.tipo AS evento_tipo
              FROM partidas p
              LEFT JOIN eventos e ON e.id = p.evento_id
@@ -89,13 +90,20 @@ final class GameMatch
      * @return array{
      *   errors: list<string>,
      *   formato: string,
+     *   pontuacao_inicial: ?int,
+     *   palitos_riichi: ?int,
      *   jogadores: list<array<string, mixed>>,
      *   prepared: list<array{participante_id: ?int, nome_convidado: ?string, pontuacao: int}>
      * }
      */
-    public static function preview(int $userId, string $formato, array $seats): array
-    {
-        $built = self::buildRows($userId, $formato, $seats);
+    public static function preview(
+        int $userId,
+        string $formato,
+        array $seats,
+        string $pontuacaoInicial = '',
+        string $palitosRiichi = '0'
+    ): array {
+        $built = self::buildRows($userId, $formato, $seats, $pontuacaoInicial, $palitosRiichi);
         $profiles = self::playerProfiles(array_values(array_filter(
             array_column($built['prepared'], 'participante_id')
         )));
@@ -128,6 +136,8 @@ final class GameMatch
         return [
             'errors' => $built['errors'],
             'formato' => $formato,
+            'pontuacao_inicial' => $built['pontuacao_inicial'],
+            'palitos_riichi' => $built['palitos_riichi'],
             'jogadores' => $jogadores,
             'prepared' => $built['errors'] === [] ? $built['prepared'] : [],
         ];
@@ -137,9 +147,17 @@ final class GameMatch
      * @param list<array{jogador: string, convidado: string, pontuacao: string}> $seats
      * @return array{errors: list<string>, id: int}
      */
-    public static function register(int $eventoId, string $tipo, int $userId, string $formato, array $seats): array
-    {
-        $preview = self::preview($userId, $formato, $seats);
+    public static function register(
+        int $eventoId,
+        string $tipo,
+        int $userId,
+        string $formato,
+        array $seats,
+        string $pontuacaoInicial = '',
+        string $palitosRiichi = '0',
+        ?string $foto = null
+    ): array {
+        $preview = self::preview($userId, $formato, $seats, $pontuacaoInicial, $palitosRiichi);
         if ($preview['errors'] !== []) {
             return ['errors' => $preview['errors'], 'id' => 0];
         }
@@ -153,13 +171,16 @@ final class GameMatch
         try {
             $stmt = $pdo->prepare(
                 'INSERT INTO partidas
-                    (modalidade, tipo, status, evento_id, formato, registrado_por, criada_em, atualizada_em)
+                    (modalidade, tipo, status, evento_id, formato, pontuacao_inicial, palitos_riichi, foto, registrado_por, criada_em, atualizada_em)
                  VALUES
-                    (\'riichi\', \'casual\', \'encerrada\', :evento_id, :formato, :registrado_por, :agora, :agora)'
+                    (\'riichi\', \'casual\', \'encerrada\', :evento_id, :formato, :pontuacao_inicial, :palitos_riichi, :foto, :registrado_por, :agora, :agora)'
             );
             $stmt->execute([
                 ':evento_id' => $eventoId,
                 ':formato' => $formato,
+                ':pontuacao_inicial' => $preview['pontuacao_inicial'],
+                ':palitos_riichi' => $preview['palitos_riichi'],
+                ':foto' => $foto,
                 ':registrado_por' => $userId,
                 ':agora' => $now,
             ]);
@@ -321,22 +342,43 @@ final class GameMatch
      * @param list<array{jogador: string, convidado: string, pontuacao: string}> $seats
      * @return array{
      *   errors: list<string>,
-     *   prepared: list<array{participante_id: ?int, nome_convidado: ?string, pontuacao: int, pontuacao_valida: bool}>
+     *   pontuacao_inicial: ?int,
+     *   palitos_riichi: ?int,
+     *   prepared: list<array{participante_id: ?int, nome_convidado: ?string, eh_convidado: bool, pontuacao: int, pontuacao_valida: bool}>
      * }
      */
-    private static function buildRows(int $userId, string $formato, array $seats): array
-    {
+    private static function buildRows(
+        int $userId,
+        string $formato,
+        array $seats,
+        string $pontuacaoInicialRaw = '',
+        string $palitosRiichiRaw = '0'
+    ): array {
         $formats = matchFormatOptions();
         $errors = [];
         $prepared = [];
         if (!isset($formats[$formato])) {
             return [
-                'errors' => ['Selecione a modalidade da mesa.'],
+                'errors' => ['Selecione o tipo de partida.'],
+                'pontuacao_inicial' => null,
+                'palitos_riichi' => null,
                 'prepared' => [],
             ];
         }
 
         $count = matchFormatSeatCount($formato);
+        $pontuacaoInicial = self::parseScore(trim($pontuacaoInicialRaw));
+        if ($pontuacaoInicial === null || $pontuacaoInicial < 0) {
+            $errors[] = 'Informe a pontuação inicial com um número inteiro maior ou igual a zero.';
+            $pontuacaoInicial = null;
+        }
+
+        $palitosRiichi = self::parseScore(trim($palitosRiichiRaw));
+        if ($palitosRiichi === null || $palitosRiichi < 0 || $palitosRiichi > $count) {
+            $errors[] = 'Selecione a quantidade de palitos de riichi restantes (de 0 a ' . $count . ').';
+            $palitosRiichi = null;
+        }
+
         $seats = array_slice(array_values($seats), 0, $count);
         if (count($seats) < $count) {
             $errors[] = 'Informe todos os jogadores da mesa.';
@@ -349,6 +391,8 @@ final class GameMatch
 
         $used = [];
         $includesSelf = false;
+        $todasPontuacoesValidas = count($seats) === $count;
+        $somaJogadores = 0;
 
         foreach ($seats as $index => $seat) {
             $label = 'Jogador ' . ($index + 1);
@@ -359,7 +403,10 @@ final class GameMatch
             $valida = $score !== null;
 
             if (!$valida) {
+                $todasPontuacoesValidas = false;
                 $errors[] = 'Informe a pontuação do ' . $label . ' com um número inteiro.';
+            } else {
+                $somaJogadores += $score;
             }
 
             if ($jogador === 'convidado') {
@@ -420,11 +467,28 @@ final class GameMatch
             ];
         }
 
+        if ($pontuacaoInicial !== null && $palitosRiichi !== null && $todasPontuacoesValidas) {
+            $esperada = $pontuacaoInicial * $count;
+            $total = $somaJogadores + ($palitosRiichi * 1000);
+            if ($total !== $esperada) {
+                $errors[] = 'Pontuação inválida! A somatória total é '
+                    . formatarPontuacao($total)
+                    . ' pontos, mas a somatória esperada é '
+                    . formatarPontuacao($esperada)
+                    . ' pontos.';
+            }
+        }
+
         if ($errors === [] && !$includesSelf) {
             $errors[] = 'Inclua você mesmo entre os jogadores da mesa.';
         }
 
-        return ['errors' => $errors, 'prepared' => $prepared];
+        return [
+            'errors' => $errors,
+            'pontuacao_inicial' => $pontuacaoInicial,
+            'palitos_riichi' => $palitosRiichi,
+            'prepared' => $prepared,
+        ];
     }
 
     /**

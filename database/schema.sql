@@ -168,6 +168,9 @@ CREATE TABLE IF NOT EXISTS partidas (
         '3_jogadores_leste',
         '3_jogadores_sul'
     )),
+    pontuacao_inicial INTEGER,
+    palitos_riichi INTEGER,
+    foto TEXT,
     criada_em TEXT NOT NULL DEFAULT (datetime('now')),
     atualizada_em TEXT NOT NULL DEFAULT (datetime('now')),
     FOREIGN KEY (evento_id) REFERENCES eventos(id),

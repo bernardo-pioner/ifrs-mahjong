@@ -3839,6 +3839,15 @@ button.event-match-name {
     min-width: 0;
 }
 
+#match-seats {
+    display: grid;
+    gap: 1.15rem;
+}
+
+#match-seats > .hint {
+    margin: -0.35rem 0 0;
+}
+
 .match-seats {
     display: grid;
     gap: 0.85rem;

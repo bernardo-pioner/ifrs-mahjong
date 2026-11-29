@@ -250,10 +250,10 @@ function eventModalidadeOptions(): array
 {
     return [
         'livre' => 'Livre',
+        '4_jogadores_sul' => '4 Jogadores Leste - Sul',
         '4_jogadores_leste' => '4 Jogadores Leste',
-        '4_jogadores_sul' => '4 Jogadores Sul',
+        '3_jogadores_sul' => '3 Jogadores Leste - Sul',
         '3_jogadores_leste' => '3 Jogadores Leste',
-        '3_jogadores_sul' => '3 Jogadores Sul',
     ];
 }
 

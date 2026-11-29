@@ -43,11 +43,15 @@ final class MatchController extends Controller
         $draft = $this->draftFor((int) $evento['id']);
         $old = [
             'modalidade' => $this->suggestedFormat($evento),
+            'pontuacao_inicial' => '',
+            'palitos_riichi' => '0',
             'seats' => $this->blankSeats((int) $user['id']),
         ];
         if (request('editar') === '1' && $draft !== null) {
             $old = [
                 'modalidade' => $draft['formato'],
+                'pontuacao_inicial' => $draft['pontuacao_inicial'],
+                'palitos_riichi' => $draft['palitos_riichi'],
                 'seats' => $draft['seats'],
             ];
         }
@@ -73,7 +77,15 @@ final class MatchController extends Controller
         $choices = GameMatch::playerChoices();
         $userId = (int) $user['id'];
         $formato = request('modalidade');
+        $pontuacaoInicial = GameMatch::canonicalScore(request('pontuacao_inicial'));
+        $palitosRiichi = GameMatch::canonicalScore(request('palitos_riichi', '0'));
         $seats = $this->postedSeats();
+        $old = [
+            'modalidade' => $formato,
+            'pontuacao_inicial' => $pontuacaoInicial,
+            'palitos_riichi' => $palitosRiichi,
+            'seats' => $seats,
+        ];
 
         if (!$this->listsUser($choices, $userId)) {
             $this->view('matches/create', [
@@ -83,8 +95,24 @@ final class MatchController extends Controller
                 'evento' => $evento,
                 'choices' => $choices,
                 'errors' => ['Sua conta não está habilitada como participante.'],
-                'old' => ['modalidade' => $formato, 'seats' => $seats],
+                'old' => $old,
                 'selfListed' => false,
+            ]);
+            return;
+        }
+
+        $preview = GameMatch::preview($userId, $formato, $seats, $pontuacaoInicial, $palitosRiichi);
+        if ($preview['errors'] !== []) {
+            http_response_code(422);
+            $this->view('matches/create', [
+                'title' => 'Registrar partida',
+                'user' => $user,
+                'currentPath' => '/eventos',
+                'evento' => $evento,
+                'choices' => $choices,
+                'errors' => $preview['errors'],
+                'old' => $old,
+                'selfListed' => true,
             ]);
             return;
         }
@@ -92,6 +120,8 @@ final class MatchController extends Controller
         $_SESSION['match_draft'] = [
             'evento_id' => (int) $evento['id'],
             'formato' => $formato,
+            'pontuacao_inicial' => $pontuacaoInicial,
+            'palitos_riichi' => $palitosRiichi,
             'seats' => $seats,
         ];
         redirect('/eventos/' . (int) $evento['id'] . '/partidas/revisao');
@@ -107,7 +137,13 @@ final class MatchController extends Controller
             redirect('/eventos/' . (int) $evento['id'] . '/partidas/nova');
         }
 
-        $preview = GameMatch::preview((int) $user['id'], $draft['formato'], $draft['seats']);
+        $preview = GameMatch::preview(
+            (int) $user['id'],
+            $draft['formato'],
+            $draft['seats'],
+            $draft['pontuacao_inicial'],
+            $draft['palitos_riichi']
+        );
 
         $this->view('matches/review', [
             'title' => 'Revisar partida',
@@ -130,15 +166,47 @@ final class MatchController extends Controller
             redirect('/eventos/' . (int) $evento['id'] . '/partidas/nova');
         }
 
+        $fotoPath = null;
+        $fotoDescricao = trim((string) preg_replace('/\s+/', ' ', request('foto_descricao')));
+        $temUploadFoto = isset($_FILES['foto'])
+            && is_array($_FILES['foto'])
+            && (int) ($_FILES['foto']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
+
+        if ($temUploadFoto) {
+            if (mb_strlen($fotoDescricao) > 30) {
+                flash('error', 'A legenda deve ter no máximo 30 caracteres.');
+                redirect('/eventos/' . (int) $evento['id'] . '/partidas/revisao');
+            }
+            $upload = Event::storePhotoUpload((int) $evento['id'], (int) $user['id']);
+            if ($upload['error'] !== null || $upload['path'] === null) {
+                flash('error', $upload['error'] ?? 'Não foi possível enviar a foto.');
+                redirect('/eventos/' . (int) $evento['id'] . '/partidas/revisao');
+            }
+            $fotoPath = $upload['path'];
+        }
+
         $result = GameMatch::register(
             (int) $evento['id'],
             (string) $evento['tipo'],
             (int) $user['id'],
             $draft['formato'],
-            $draft['seats']
+            $draft['seats'],
+            $draft['pontuacao_inicial'],
+            $draft['palitos_riichi'],
+            $fotoPath
         );
         if ($result['errors'] !== []) {
+            if ($fotoPath !== null && str_starts_with($fotoPath, '/uploads/eventos/')) {
+                $absolute = ROOT_PATH . '/public/uploads/eventos/' . basename($fotoPath);
+                if (is_file($absolute)) {
+                    unlink($absolute);
+                }
+            }
             redirect('/eventos/' . (int) $evento['id'] . '/partidas/revisao');
+        }
+
+        if ($fotoPath !== null) {
+            Event::addPhoto((int) $evento['id'], (int) $user['id'], $fotoDescricao, $fotoPath);
         }
 
         unset($_SESSION['match_draft']);
@@ -302,7 +370,7 @@ final class MatchController extends Controller
         return array_slice($seats, 0, 4);
     }
 
-    /** @return array{formato: string, seats: list<array{jogador: string, convidado: string, pontuacao: string}>}|null */
+    /** @return array{formato: string, pontuacao_inicial: string, palitos_riichi: string, seats: list<array{jogador: string, convidado: string, pontuacao: string}>}|null */
     private function draftFor(int $eventoId): ?array
     {
         $draft = $_SESSION['match_draft'] ?? null;
@@ -318,6 +386,8 @@ final class MatchController extends Controller
 
         return [
             'formato' => $formato,
+            'pontuacao_inicial' => (string) ($draft['pontuacao_inicial'] ?? ''),
+            'palitos_riichi' => (string) ($draft['palitos_riichi'] ?? '0'),
             'seats' => array_values($seats),
         ];
     }
