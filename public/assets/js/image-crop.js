@@ -24,6 +24,11 @@
         const nameEl = fileInput.closest('.file-picker')?.querySelector('[data-file-name]');
         const livePreview = document.querySelector(options.previewSelector || '');
         const liveFallback = livePreview ? livePreview.querySelector('.icon') : null;
+        const initialShape = options.shape === 'square' ? 'square' : 'circle';
+        const fileSuffix = typeof options.suffix === 'string' && options.suffix !== '' ? options.suffix : '-perfil';
+        const outputSize = Number(options.outputSize) > 0 ? Number(options.outputSize) : OUTPUT_SIZE;
+        const feed = options.feed === true;
+        const feedRatio = 4 / 5;
 
         let objectUrl = null;
         let sourceFile = null;
@@ -34,7 +39,7 @@
         let offsetX = 0;
         let offsetY = 0;
         let rotation = 0;
-        let shape = 'circle';
+        let shape = initialShape;
         let dragging = false;
         let dragStartX = 0;
         let dragStartY = 0;
@@ -43,10 +48,29 @@
         let frameSize = 280;
 
         function frameRect() {
+            if (!feed) {
+                return {
+                    width: frameSize,
+                    height: frameSize,
+                    left: (stage.clientWidth - frameSize) / 2,
+                    top: (stage.clientHeight - frameSize) / 2,
+                };
+            }
+
+            const boundsW = Math.max(140, stage.clientWidth - 28);
+            const boundsH = Math.max(140, stage.clientHeight - 28);
+            let height = boundsH;
+            let width = height * feedRatio;
+            if (width > boundsW) {
+                width = boundsW;
+                height = width / feedRatio;
+            }
+
             return {
-                size: frameSize,
-                left: (stage.clientWidth - frameSize) / 2,
-                top: (stage.clientHeight - frameSize) / 2,
+                width: width,
+                height: height,
+                left: (stage.clientWidth - width) / 2,
+                top: (stage.clientHeight - height) / 2,
             };
         }
 
@@ -58,10 +82,33 @@
             return { width: naturalWidth, height: naturalHeight };
         }
 
-        function fitBaseScale() {
+        function containScale() {
             const size = rotatedSize();
             const frame = frameRect();
-            return Math.max(frame.size / size.width, frame.size / size.height);
+            return Math.min(frame.width / size.width, frame.height / size.height);
+        }
+
+        function coverScale() {
+            const size = rotatedSize();
+            const frame = frameRect();
+            return Math.max(frame.width / size.width, frame.height / size.height);
+        }
+
+        function fitBaseScale() {
+            return feed ? containScale() : coverScale();
+        }
+
+        function minScale() {
+            if (!feed) {
+                return MIN_SCALE;
+            }
+            const size = rotatedSize();
+            const frame = frameRect();
+            if (size.width / size.height < frame.width / frame.height) {
+                const contain = containScale();
+                return contain > 0 ? coverScale() / contain : MIN_SCALE;
+            }
+            return MIN_SCALE;
         }
 
         function clampOffsets() {
@@ -69,8 +116,8 @@
             const drawnW = size.width * baseScale * scale;
             const drawnH = size.height * baseScale * scale;
             const frame = frameRect();
-            const maxX = Math.max(0, (drawnW - frame.size) / 2);
-            const maxY = Math.max(0, (drawnH - frame.size) / 2);
+            const maxX = Math.max(0, (drawnW - frame.width) / 2);
+            const maxY = Math.max(0, (drawnH - frame.height) / 2);
             offsetX = clamp(offsetX, -maxX, maxX);
             offsetY = clamp(offsetY, -maxY, maxY);
         }
@@ -80,11 +127,11 @@
             const frame = frameRect();
             image.style.width = naturalWidth * baseScale * scale + 'px';
             image.style.height = naturalHeight * baseScale * scale + 'px';
-            image.style.left = frame.left + frame.size / 2 + offsetX + 'px';
-            image.style.top = frame.top + frame.size / 2 + offsetY + 'px';
+            image.style.left = frame.left + frame.width / 2 + offsetX + 'px';
+            image.style.top = frame.top + frame.height / 2 + offsetY + 'px';
             image.style.transform = 'translate(-50%, -50%) rotate(' + rotation + 'deg)';
-            mask.style.width = frame.size + 'px';
-            mask.style.height = frame.size + 'px';
+            mask.style.width = frame.width + 'px';
+            mask.style.height = frame.height + 'px';
             mask.style.left = frame.left + 'px';
             mask.style.top = frame.top + 'px';
             mask.dataset.shape = shape;
@@ -97,31 +144,68 @@
                 return;
             }
             const ctx = canvas.getContext('2d');
-            const size = canvas.width;
-            ctx.clearRect(0, 0, size, size);
+            const width = canvas.width;
+            const height = canvas.height;
+            ctx.clearRect(0, 0, width, height);
             ctx.save();
             if (rounded) {
                 ctx.beginPath();
-                ctx.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2);
+                ctx.arc(width / 2, height / 2, Math.min(width, height) / 2, 0, Math.PI * 2);
                 ctx.closePath();
                 ctx.clip();
             }
-            renderCrop(ctx, size);
+            renderFrame(ctx, width, height);
             ctx.restore();
         }
 
-        function renderCrop(ctx, size) {
+        function renderFrame(ctx, outW, outH) {
             const frame = frameRect();
-            const scaleToOutput = size / frame.size;
+            const scaleToOutput = outW / frame.width;
             const drawnW = naturalWidth * baseScale * scale * scaleToOutput;
             const drawnH = naturalHeight * baseScale * scale * scaleToOutput;
-            const centerX = size / 2 + offsetX * scaleToOutput;
-            const centerY = size / 2 + offsetY * scaleToOutput;
+            const centerX = outW / 2 + offsetX * scaleToOutput;
+            const centerY = outH / 2 + offsetY * scaleToOutput;
 
-            ctx.fillStyle = '#f6f3eb';
-            ctx.fillRect(0, 0, size, size);
+            ctx.fillStyle = feed ? '#111111' : '#f6f3eb';
+            ctx.fillRect(0, 0, outW, outH);
             ctx.save();
             ctx.translate(centerX, centerY);
+            ctx.rotate((rotation * Math.PI) / 180);
+            ctx.drawImage(image, -drawnW / 2, -drawnH / 2, drawnW, drawnH);
+            ctx.restore();
+        }
+
+        function visibleExport() {
+            const frame = frameRect();
+            const drawnW = naturalWidth * baseScale * scale;
+            const drawnH = naturalHeight * baseScale * scale;
+            const imgLeft = frame.width / 2 + offsetX - drawnW / 2;
+            const imgTop = frame.height / 2 + offsetY - drawnH / 2;
+            const left = Math.max(0, imgLeft);
+            const top = Math.max(0, imgTop);
+            const right = Math.min(frame.width, imgLeft + drawnW);
+            const bottom = Math.min(frame.height, imgTop + drawnH);
+            const visibleW = Math.max(1, right - left);
+            const visibleH = Math.max(1, bottom - top);
+            const longEdge = Math.max(visibleW, visibleH);
+            const scaleToOutput = outputSize / longEdge;
+
+            return {
+                width: Math.max(1, Math.round(visibleW * scaleToOutput)),
+                height: Math.max(1, Math.round(visibleH * scaleToOutput)),
+                scaleToOutput: scaleToOutput,
+                originX: (frame.width / 2 + offsetX - left) * scaleToOutput,
+                originY: (frame.height / 2 + offsetY - top) * scaleToOutput,
+            };
+        }
+
+        function renderExport(ctx, spec) {
+            const drawnW = naturalWidth * baseScale * scale * spec.scaleToOutput;
+            const drawnH = naturalHeight * baseScale * scale * spec.scaleToOutput;
+            ctx.fillStyle = '#111111';
+            ctx.fillRect(0, 0, spec.width, spec.height);
+            ctx.save();
+            ctx.translate(spec.originX, spec.originY);
             ctx.rotate((rotation * Math.PI) / 180);
             ctx.drawImage(image, -drawnW / 2, -drawnH / 2, drawnW, drawnH);
             ctx.restore();
@@ -148,10 +232,9 @@
                     return;
                 }
                 rotation = 0;
-                scale = 1;
                 offsetX = 0;
                 offsetY = 0;
-                shape = 'circle';
+                shape = initialShape;
                 setShapeButtons();
                 document.body.appendChild(modal);
                 modal.hidden = false;
@@ -163,6 +246,7 @@
                         Math.max(180, Math.min(stage.clientWidth, stage.clientHeight) - 48)
                     );
                     baseScale = fitBaseScale();
+                    scale = minScale();
                     applyTransform();
                 });
             }
@@ -175,6 +259,14 @@
             image.src = objectUrl;
         }
 
+        function cleanupUrl() {
+            if (objectUrl) {
+                URL.revokeObjectURL(objectUrl);
+                objectUrl = null;
+            }
+            image.removeAttribute('src');
+        }
+
         function close(resetInput) {
             modal.hidden = true;
             modal.setAttribute('aria-hidden', 'true');
@@ -185,16 +277,11 @@
                 if (nameEl) {
                     nameEl.textContent = 'Nenhum arquivo selecionado';
                 }
+                if (typeof options.onCancel === 'function') {
+                    options.onCancel();
+                }
             }
             sourceFile = null;
-        }
-
-        function cleanupUrl() {
-            if (objectUrl) {
-                URL.revokeObjectURL(objectUrl);
-                objectUrl = null;
-            }
-            image.removeAttribute('src');
         }
 
         function setShapeButtons() {
@@ -208,14 +295,19 @@
         function exportBlob() {
             return new Promise(function (resolve, reject) {
                 const canvas = document.createElement('canvas');
-                canvas.width = OUTPUT_SIZE;
-                canvas.height = OUTPUT_SIZE;
+                const spec = feed ? visibleExport() : null;
+                canvas.width = spec ? spec.width : outputSize;
+                canvas.height = spec ? spec.height : outputSize;
                 const ctx = canvas.getContext('2d');
                 if (!ctx) {
                     reject(new Error('Canvas indisponível'));
                     return;
                 }
-                renderCrop(ctx, OUTPUT_SIZE);
+                if (spec) {
+                    renderExport(ctx, spec);
+                } else {
+                    renderFrame(ctx, outputSize, outputSize);
+                }
                 canvas.toBlob(
                     function (blob) {
                         if (!blob) {
@@ -236,7 +328,7 @@
                 const baseName = (sourceFile && sourceFile.name ? sourceFile.name.replace(/\.[^.]+$/, '') : 'foto')
                     .replace(/[^\w\-]+/g, '_')
                     .slice(0, 40);
-                const cropped = new File([blob], baseName + '-perfil.jpg', {
+                const cropped = new File([blob], baseName + fileSuffix + '.jpg', {
                     type: 'image/jpeg',
                     lastModified: Date.now(),
                 });
@@ -324,7 +416,7 @@
             function (event) {
                 event.preventDefault();
                 const delta = event.deltaY < 0 ? 0.08 : -0.08;
-                scale = clamp(scale + delta, MIN_SCALE, MAX_SCALE);
+                scale = clamp(scale + delta, minScale(), MAX_SCALE);
                 applyTransform();
             },
             { passive: false }
@@ -335,7 +427,7 @@
                 const amount = Number(button.getAttribute('data-crop-rotate') || '0');
                 rotation = (((rotation + amount) % 360) + 360) % 360;
                 baseScale = fitBaseScale();
-                scale = 1;
+                scale = minScale();
                 offsetX = 0;
                 offsetY = 0;
                 applyTransform();
@@ -345,7 +437,7 @@
         modal.querySelectorAll('[data-crop-zoom]').forEach(function (button) {
             button.addEventListener('click', function () {
                 const amount = Number(button.getAttribute('data-crop-zoom') || '0');
-                scale = clamp(scale + amount, MIN_SCALE, MAX_SCALE);
+                scale = clamp(scale + amount, minScale(), MAX_SCALE);
                 applyTransform();
             });
         });
@@ -386,6 +478,8 @@
 
         return { open: open, close: close };
     }
+
+    window.ImageCrop = { create: createCropper };
 
     document.addEventListener('DOMContentLoaded', function () {
         createCropper({

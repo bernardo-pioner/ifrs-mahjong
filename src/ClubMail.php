@@ -30,7 +30,7 @@ final class ClubMail
         $ok = Mailer::send(
             $email,
             'Confirme seu e-mail',
-            "Olá, {$nome}.\n\nConfirme seu e-mail para entrar no clube. O link vale por 24 horas.\n\nSe você não criou esta conta, ignore esta mensagem.",
+            "Olá, {$nome}.\n\nConfirme seu e-mail para entrar no clube.\n\nSe a conta não for confirmada em 24 horas, ela é removida da plataforma automaticamente.\n\nSe você não criou esta conta, ignore esta mensagem.",
             $link,
             'Confirmar e-mail',
             'verificar_email',

@@ -337,6 +337,26 @@ function applyCompatibleSchemaUpdates(PDO $pdo): bool
         );
     }
 
+    if (tableColumns($pdo, 'evento_fotos') === null) {
+        $pdo->exec(
+            'CREATE TABLE evento_fotos (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                evento_id INTEGER NOT NULL,
+                usuario_id INTEGER NOT NULL,
+                mensagem TEXT NOT NULL,
+                arquivo TEXT NOT NULL,
+                criada_em TEXT NOT NULL DEFAULT (datetime(\'now\')),
+                FOREIGN KEY (evento_id) REFERENCES eventos(id) ON DELETE CASCADE,
+                FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE CASCADE
+            )'
+        );
+        $pdo->exec(
+            'CREATE INDEX IF NOT EXISTS idx_evento_fotos_evento
+             ON evento_fotos(evento_id, id)'
+        );
+        $changed = true;
+    }
+
     if (tableColumns($pdo, 'participantes') !== null && tableColumns($pdo, 'usuarios') !== null) {
         $pdo->exec(
             "INSERT INTO participantes (usuario_id, apelido, nivel)

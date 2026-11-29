@@ -249,10 +249,7 @@ final class User
         }
 
         $id = self::create($username, $email, $password, 'member', $notifyEmails);
-        $token = EmailCode::issue($id, 'verificar_email');
-        $link = appBaseUrl() . '/confirmar-email?token=' . rawurlencode($token);
-        if (!EmailService::sendEmailConfirmationLink($email, $username, $link)) {
-            EmailCode::invalidate($id, 'verificar_email');
+        if (!self::sendConfirmationLink($id, $email, $username)) {
             self::deleteAccount($id);
 
             return 'mail';
@@ -280,6 +277,54 @@ final class User
         ]);
 
         return $stmt->rowCount() === 1;
+    }
+
+    public static function sendConfirmationLink(int $id, string $email, string $username): bool
+    {
+        $token = EmailCode::issue($id, 'verificar_email');
+        $link = appBaseUrl() . '/confirmar-email?token=' . rawurlencode($token);
+        if (!EmailService::sendEmailConfirmationLink($email, $username, $link)) {
+            EmailCode::invalidate($id, 'verificar_email');
+
+            return false;
+        }
+
+        return true;
+    }
+
+    /** @return array{id: int, email: string, username: string, active: int, email_verified: int}|null */
+    public static function findPendingConfirmation(int $id): ?array
+    {
+        $stmt = db()->prepare(
+            'SELECT id, email, apelido AS username, ativo AS active,
+                    email_verificado AS email_verified
+             FROM usuarios
+             WHERE id = :id
+             LIMIT 1'
+        );
+        $stmt->execute(['id' => $id]);
+        $user = $stmt->fetch();
+
+        return $user ?: null;
+    }
+
+    public static function purgeUnconfirmed(): void
+    {
+        $ids = db()->query(
+            "SELECT id
+             FROM usuarios
+             WHERE email_verificado = 0
+               AND criado_em <= datetime('now', '-24 hours')"
+        )->fetchAll(PDO::FETCH_COLUMN);
+
+        $delete = db()->prepare('DELETE FROM usuarios WHERE id = :id');
+        foreach ($ids as $id) {
+            try {
+                $delete->execute(['id' => (int) $id]);
+            } catch (PDOException $exception) {
+                error_log('Não foi possível remover a conta sem confirmação ' . (int) $id . ': ' . $exception->getMessage());
+            }
+        }
     }
 
     public static function markEmailVerified(int $id): void

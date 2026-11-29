@@ -39,7 +39,7 @@ function showUsernameFormatError() {
   setElementHidden(errorDiv, false);
 }
 
-async function showUsernameAvailabilityMessage(username) {
+export async function showUsernameAvailabilityMessage(username) {
   const messageDiv = document.getElementById("usernameAvailabilityMessage");
   const messageTxt = document.getElementById("usernameAvailabilityMessageTxt");
   const messageImg = document.getElementById("usernameAvailabilityMessageImg");
@@ -53,12 +53,12 @@ async function showUsernameAvailabilityMessage(username) {
     setElementHidden(messageDiv, true);
     messageDiv.classList.remove("availabilityMessage");
     setElementHidden(errorDiv, true);
-    return;
+    return false;
   }
 
   if (!checkUsernameInput(username)) {
     showUsernameFormatError();
-    return;
+    return false;
   }
 
   setElementHidden(errorDiv, true);
@@ -73,7 +73,7 @@ async function showUsernameAvailabilityMessage(username) {
     messageTxt.classList.add("field-not-available-txt");
     messageDiv.classList.add("availabilityMessage");
     setElementHidden(messageDiv, false);
-    return;
+    return null;
   }
 
   messageTxt.textContent = "";
@@ -98,6 +98,17 @@ async function showUsernameAvailabilityMessage(username) {
   messageImg.setAttribute("src", imageSrc);
   messageDiv.classList.add("availabilityMessage");
   setElementHidden(messageDiv, false);
+  return isAvailable;
+}
+
+export async function confirmUsernameForSubmit(username) {
+  username = username.trim();
+  if (!username) {
+    showUsernameFormatError();
+    return false;
+  }
+
+  return showUsernameAvailabilityMessage(username);
 }
 
 const debouncedCheckUsernameAvailability = debounce((event) => {

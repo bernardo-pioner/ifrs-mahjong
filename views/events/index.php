@@ -45,24 +45,6 @@ $partesData = static function (?string $data) use ($meses): array {
     ];
 };
 
-$eventoEncerrado = static function (array $evento): bool {
-    return Event::isEncerrado($evento);
-};
-
-$inscricaoUsuario = static function (array $evento): array {
-    $status = (string) ($evento['minha_inscricao'] ?? '');
-
-    if ($status === 'aprovado') {
-        return ['label' => 'Inscrito', 'class' => 'is-on'];
-    }
-
-    if ($status === 'pendente') {
-        return ['label' => 'Pendente', 'class' => 'is-pending'];
-    }
-
-    return ['label' => 'Não Inscrito', 'class' => 'is-off'];
-};
-
 $montarUrl = static function (array $mudancas) use ($busca, $tipoFiltro, $inscricaoFiltro, $situacaoFiltro): string {
     $params = [
         'busca' => $busca ?? '',
@@ -98,7 +80,7 @@ foreach ($eventos as $evento) {
         $tipo = 'encontro';
     }
 
-    if ($eventoEncerrado($evento)) {
+    if (Event::isEncerrado($evento)) {
         $encerrados[] = $evento;
         continue;
     }
@@ -113,19 +95,14 @@ $podeCriarEvento = canOrganizeEvents($user);
 
 $renderLinha = static function (array $evento, bool $comTipo) use (
     $tiposEvento,
-    $partesData,
-    $inscricaoUsuario,
-    $eventoEncerrado,
-    $ehAdmin
+    $partesData
 ): void {
     $quando = $partesData($evento['data_inicio'] ?? null);
-    if ($eventoEncerrado($evento)) {
-        $status = null;
-    } elseif ($ehAdmin) {
-        $status = ['label' => 'Em andamento', 'class' => 'is-on'];
-    } else {
-        $status = $inscricaoUsuario($evento);
-    }
+    $codigoStatus = Event::status($evento);
+    $status = [
+        'label' => Event::statusLabel($codigoStatus),
+        'class' => Event::statusClass($codigoStatus),
+    ];
     $tipo = (string) ($evento['tipo'] ?? '');
     $local = trim((string) ($evento['local'] ?? ''));
     $dias = is_array($evento['dias'] ?? null) ? $evento['dias'] : [];
@@ -244,6 +221,12 @@ $temEventos = $temEventos || $encerrados !== [];
                     <label for="situacao">Status</label>
                     <select id="situacao" name="situacao">
                         <option value="">Todos</option>
+                        <option value="aberto" <?= ($situacaoFiltro ?? '') === 'aberto' ? 'selected' : '' ?>>
+                            Aberto
+                        </option>
+                        <option value="fechado" <?= ($situacaoFiltro ?? '') === 'fechado' ? 'selected' : '' ?>>
+                            Fechado
+                        </option>
                         <option value="em_andamento" <?= ($situacaoFiltro ?? '') === 'em_andamento' ? 'selected' : '' ?>>
                             Em andamento
                         </option>

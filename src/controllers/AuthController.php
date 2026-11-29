@@ -26,6 +26,15 @@ final class AuthController extends Controller
         $resultado = AuthService::attempt($email, $password);
 
         if ($resultado === 'unverified') {
+            $account = User::findByLogin($email);
+            $pending = $account !== null
+                ? User::findPendingConfirmation((int) $account['id'])
+                : null;
+            if ($pending !== null && !(int) $pending['email_verified']) {
+                $this->rememberEmailConfirmation((int) $pending['id'], (string) $pending['email']);
+                redirect('/cadastro/confirmacao');
+            }
+
             flash('error', 'Confirme seu e-mail para entrar. O link foi enviado no cadastro.');
             $this->view('auth/login', [
                 'title' => 'Entrar',
@@ -122,8 +131,54 @@ final class AuthController extends Controller
             return;
         }
 
-        flash('success', 'Cadastro feito. Enviamos um link de confirmação para o seu e-mail. Confirme para entrar.');
-        redirect('/login');
+        $account = User::findByEmail($email);
+        if ($account === null) {
+            redirect('/login');
+        }
+
+        $this->rememberEmailConfirmation((int) $account['id'], $email);
+        redirect('/cadastro/confirmacao');
+    }
+
+    public function showEmailConfirmation(): void
+    {
+        $this->guestOnly();
+        $pending = $this->emailConfirmationState();
+        if ($pending === null) {
+            redirect('/cadastro');
+        }
+
+        $this->view('auth/verify-email', $this->emailConfirmationViewData($pending));
+    }
+
+    public function resendEmailConfirmation(): void
+    {
+        $this->guestOnly();
+        verifyCsrf();
+
+        $pending = $this->emailConfirmationState();
+        if ($pending === null) {
+            redirect('/cadastro');
+        }
+
+        $userId = (int) $pending['id'];
+        $wait = EmailCode::secondsUntilRetry($userId, 'verificar_email');
+        if ($wait > 0) {
+            $this->view('auth/verify-email', $this->emailConfirmationViewData($pending, [
+                'error' => 'Aguarde ' . $wait . ' segundos para solicitar outro link.',
+            ]));
+            return;
+        }
+
+        if (!User::sendConfirmationLink($userId, (string) $pending['email'], (string) $pending['username'])) {
+            $this->view('auth/verify-email', $this->emailConfirmationViewData($pending, [
+                'error' => 'Não foi possível reenviar o e-mail. Tente novamente.',
+            ]));
+            return;
+        }
+
+        flash('success', 'Enviamos um novo link de confirmação.');
+        redirect('/cadastro/confirmacao');
     }
 
     public function confirmEmail(): void
@@ -440,5 +495,65 @@ final class AuthController extends Controller
             'email' => $email,
             'step' => $step,
         ];
+    }
+
+    private function rememberEmailConfirmation(int $userId, string $email): void
+    {
+        $_SESSION['email_confirmation'] = [
+            'user_id' => $userId,
+            'email' => $email,
+        ];
+    }
+
+    /** @return array{id: int, email: string, username: string, active: int, email_verified: int}|null */
+    private function emailConfirmationState(): ?array
+    {
+        $state = $_SESSION['email_confirmation'] ?? null;
+        if (!is_array($state)) {
+            return null;
+        }
+
+        $userId = (int) ($state['user_id'] ?? 0);
+        $email = (string) ($state['email'] ?? '');
+        if ($userId <= 0 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            unset($_SESSION['email_confirmation']);
+            return null;
+        }
+
+        $user = User::findPendingConfirmation($userId);
+        if (
+            $user === null
+            || !(int) $user['active']
+            || strcasecmp((string) $user['email'], $email) !== 0
+        ) {
+            unset($_SESSION['email_confirmation']);
+            flash('error', 'O prazo de 24 horas acabou e a conta foi removida. Faça o cadastro de novo.');
+            return null;
+        }
+
+        if ((int) $user['email_verified'] === 1) {
+            unset($_SESSION['email_confirmation']);
+            flash('success', 'Este e-mail já estava confirmado. Você pode entrar.');
+            redirect('/login');
+        }
+
+        return $user;
+    }
+
+    /**
+     * @param array{id: int, email: string, username: string, active: int, email_verified: int} $pending
+     * @param array<string, mixed> $overrides
+     * @return array<string, mixed>
+     */
+    private function emailConfirmationViewData(array $pending, array $overrides = []): array
+    {
+        return array_merge([
+            'title' => 'Confirme seu e-mail',
+            'user' => null,
+            'currentPath' => '/cadastro/confirmacao',
+            'email' => (string) $pending['email'],
+            'error' => '',
+            'resendWait' => EmailCode::secondsUntilRetry((int) $pending['id'], 'verificar_email'),
+        ], $overrides);
     }
 }

@@ -54,6 +54,7 @@ spl_autoload_register(static function (string $class): void {
 
 db();
 Event::cancelarInscricoesPendentesEncerradas();
+User::purgeUnconfirmed();
 
 function e(?string $value): string
 {

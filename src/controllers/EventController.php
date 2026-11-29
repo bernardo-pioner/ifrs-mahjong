@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 final class EventController extends Controller
 {
+    private const FOTOS_POR_PAGINA = 9;
+    private const INSCRICAO_INTERVALO = 5;
     public function index(): void
     {
         $user = $this->requireAuth();
@@ -16,7 +18,7 @@ final class EventController extends Controller
 
         $tiposValidos = ['encontro', 'oficina', 'torneio'];
         $inscricoesValidas = ['pendente', 'inscrito', 'nao_inscrito'];
-        $situacoesValidas = ['em_andamento', 'encerrado'];
+        $situacoesValidas = ['aberto', 'fechado', 'em_andamento', 'encerrado'];
 
         if (!in_array($tipo, $tiposValidos, true)) {
             $tipo = '';
@@ -58,21 +60,12 @@ final class EventController extends Controller
             $params[':tipo'] = $tipo;
         }
 
-        $dataReferencia = "COALESCE(NULLIF(e.data_fim, ''), NULLIF(e.data_inicio, ''))";
-        $eventoAberto = "({$dataReferencia} IS NULL OR date({$dataReferencia}) > date('now', 'localtime', '-1 day'))";
-
         if ($inscricao === 'pendente') {
-            $sql .= " AND ep.status = 'pendente' AND {$eventoAberto}";
+            $sql .= " AND ep.status = 'pendente'";
         } elseif ($inscricao === 'inscrito') {
-            $sql .= " AND ep.status = 'aprovado' AND {$eventoAberto}";
+            $sql .= " AND ep.status = 'aprovado'";
         } elseif ($inscricao === 'nao_inscrito') {
-            $sql .= " AND ep.evento_id IS NULL AND {$eventoAberto}";
-        }
-
-        if ($situacao === 'encerrado') {
-            $sql .= " AND {$dataReferencia} IS NOT NULL AND date({$dataReferencia}) <= date('now', 'localtime', '-1 day')";
-        } elseif ($situacao === 'em_andamento') {
-            $sql .= " AND ({$dataReferencia} IS NULL OR date({$dataReferencia}) > date('now', 'localtime', '-1 day'))";
+            $sql .= ' AND ep.evento_id IS NULL';
         }
 
         $sql .= '
@@ -86,6 +79,19 @@ final class EventController extends Controller
         $stmt->execute($params);
         $eventos = $stmt->fetchAll();
         Event::attachDays($eventos);
+        Event::attachCapacity($eventos);
+        if ($inscricao !== '') {
+            $eventos = array_values(array_filter(
+                $eventos,
+                static fn (array $evento): bool => Event::status($evento) !== 'encerrado'
+            ));
+        }
+        if ($situacao !== '') {
+            $eventos = array_values(array_filter(
+                $eventos,
+                static fn (array $evento): bool => Event::status($evento) === $situacao
+            ));
+        }
         foreach ($eventos as &$evento) {
             $proxima = Event::dataMaisProxima($evento);
             if ($proxima !== null) {
@@ -331,7 +337,7 @@ final class EventController extends Controller
             $alvos = [];
         }
 
-        $salvarAtual = $escopo !== 'ativas' || Event::isEmAndamento($evento);
+        $salvarAtual = $escopo !== 'ativas' || !Event::isEncerrado($evento);
         $pdo->beginTransaction();
 
         try {
@@ -397,6 +403,7 @@ final class EventController extends Controller
         $meuPagamento = Event::findPayment((int) $id, (int) $user['id']);
         $vagasOcupadas = Event::countActiveParticipants((int) $id);
         $temVaga = Event::hasCapacity($evento);
+        $evento['tem_vaga'] = $temVaga;
         $podeGerir = canManageEvent($user, $evento);
         $userId = (int) $user['id'];
 
@@ -445,6 +452,9 @@ final class EventController extends Controller
         }
         unset($participante);
 
+        $paginaFotos = $this->fotosDaPagina((int) $id);
+        $inscricaoAguarde = $this->aguardarInscricao((int) $id, $userId);
+
         $this->view('events/show', [
             'title' => $evento['titulo'],
             'user' => $user,
@@ -460,6 +470,10 @@ final class EventController extends Controller
             'partidas' => in_array($evento['tipo'], ['encontro', 'oficina'], true)
                 ? GameMatch::forEvent((int) $id)
                 : [],
+            'fotos' => $paginaFotos['itens'],
+            'fotosPagina' => $paginaFotos['pagina'],
+            'fotosPaginas' => $paginaFotos['paginas'],
+            'inscricaoAguarde' => $inscricaoAguarde,
         ]);
     }
 
@@ -520,6 +534,90 @@ final class EventController extends Controller
         exit;
     }
 
+    public function createPhoto(string $id): void
+    {
+        $user = $this->requireAuth();
+        $evento = Event::findById((int) $id);
+        if (!$evento) {
+            http_response_code(404);
+            echo 'Evento não encontrado.';
+            return;
+        }
+
+        $this->renderPhotoForm($user, $evento, [], '');
+    }
+
+    public function storePhoto(string $id): void
+    {
+        $user = $this->requireAuth();
+        verifyCsrf();
+
+        $evento = Event::findById((int) $id);
+        if (!$evento) {
+            flash('error', 'Evento não encontrado.');
+            redirect('/eventos');
+        }
+
+        $eventoId = (int) $evento['id'];
+        $participacao = Event::findParticipation($eventoId, (int) $user['id']);
+        if ($participacao === null || ($participacao['status'] ?? '') === 'cancelado') {
+            flash('error', 'Apenas participantes do evento podem adicionar fotos.');
+            $this->redirectAbaFotos($eventoId);
+        }
+
+        $descricao = trim((string) preg_replace('/\s+/u', ' ', (string) request('descricao')));
+        if (mb_strlen($descricao) > 30) {
+            $this->renderPhotoForm($user, $evento, ['A legenda deve ter no máximo 30 caracteres.'], $descricao);
+            return;
+        }
+
+        $upload = $this->storeEventPhoto($eventoId, (int) $user['id']);
+        if ($upload['error'] !== null || $upload['path'] === null) {
+            $this->renderPhotoForm(
+                $user,
+                $evento,
+                [$upload['error'] ?? 'Não foi possível enviar a foto.'],
+                $descricao
+            );
+            return;
+        }
+
+        Event::addPhoto($eventoId, (int) $user['id'], $descricao, $upload['path']);
+        flash('success', 'Foto adicionada.');
+        $this->redirectAbaFotos($eventoId);
+    }
+
+    public function destroyPhoto(string $id, string $fotoId): void
+    {
+        $user = $this->requireAuth();
+        verifyCsrf();
+
+        $evento = Event::findById((int) $id);
+        if (!$evento) {
+            flash('error', 'Evento não encontrado.');
+            redirect('/eventos');
+        }
+
+        $eventoId = (int) $evento['id'];
+        $arquivo = Event::deletePhoto(
+            $eventoId,
+            (int) $fotoId,
+            (int) $user['id'],
+            isAdmin($user) || isModerator($user)
+        );
+        $pagina = max(1, (int) request('pagina'));
+        if ($arquivo === null) {
+            flash('error', 'Não foi possível excluir a foto.');
+            $this->redirectAbaFotos($eventoId, $pagina);
+        }
+
+        $this->removeEventPhotoFile($arquivo);
+        flash('success', 'Foto excluída.');
+        $restantes = count(Event::listPhotos($eventoId));
+        $paginas = max(1, (int) ceil($restantes / self::FOTOS_POR_PAGINA));
+        $this->redirectAbaFotos($eventoId, min($pagina, $paginas));
+    }
+
     public function register(string $id): void
     {
         $user = $this->requireAuth();
@@ -532,12 +630,23 @@ final class EventController extends Controller
             return;
         }
 
-        $result = Event::register($evento, (int) $user['id']);
-        if (!$result['ok']) {
-            flash('error', (string) $result['error']);
-            redirect('/eventos/' . (int) $id);
+        $eventoId = (int) $id;
+        $userId = (int) $user['id'];
+        $espera = $this->aguardarInscricao($eventoId, $userId);
+        if ($espera > 0) {
+            flash('error', $this->mensagemEsperaInscricao($espera));
+            redirect('/eventos/' . $eventoId);
             return;
         }
+
+        $result = Event::register($evento, $userId);
+        if (!$result['ok']) {
+            flash('error', (string) $result['error']);
+            redirect('/eventos/' . $eventoId);
+            return;
+        }
+
+        $this->marcarInscricao($eventoId, $userId);
 
         $details = Event::typeDetails($evento);
         $precisaPagamento = in_array($evento['tipo'], ['torneio', 'oficina'], true)
@@ -552,7 +661,7 @@ final class EventController extends Controller
         }
 
         flash('success', $mensagem);
-        redirect('/eventos/' . (int) $id);
+        redirect('/eventos/' . $eventoId);
     }
 
     public function unregister(string $id): void
@@ -567,15 +676,25 @@ final class EventController extends Controller
             return;
         }
 
-        $result = Event::unregister($evento, (int) $user['id']);
-        if (!$result['ok']) {
-            flash('error', (string) $result['error']);
-            redirect('/eventos/' . (int) $id);
+        $eventoId = (int) $id;
+        $userId = (int) $user['id'];
+        $espera = $this->aguardarInscricao($eventoId, $userId);
+        if ($espera > 0) {
+            flash('error', $this->mensagemEsperaInscricao($espera));
+            redirect('/eventos/' . $eventoId);
             return;
         }
 
+        $result = Event::unregister($evento, $userId);
+        if (!$result['ok']) {
+            flash('error', (string) $result['error']);
+            redirect('/eventos/' . $eventoId);
+            return;
+        }
+
+        $this->marcarInscricao($eventoId, $userId);
         flash('success', 'Inscrição cancelada.');
-        redirect('/eventos/' . (int) $id);
+        redirect('/eventos/' . $eventoId);
     }
 
     public function uploadComprovante(string $id): void
@@ -719,9 +838,14 @@ final class EventController extends Controller
             $escopo = 'atual';
         }
 
+        if ($escopo === 'atual' && !Event::podeExcluir($evento)) {
+            flash('error', 'Eventos em andamento ou encerrados não podem ser excluídos.');
+            redirect('/eventos/' . $eventoId);
+        }
+
         $serieId = isset($evento['serie_id']) ? (int) $evento['serie_id'] : null;
         $dataInicio = isset($evento['data_inicio']) ? (string) $evento['data_inicio'] : null;
-        $incluirAtual = true;
+        $incluirAtual = Event::podeExcluir($evento);
 
         if ($escopo === 'ativas') {
             $alvos = Event::activeInSeries($serieId);
@@ -750,8 +874,10 @@ final class EventController extends Controller
             $stmt = $pdo->prepare('DELETE FROM eventos WHERE id = :id');
             foreach ($alvos as $alvo) {
                 $alvoId = (int) $alvo['id'];
-                if (Event::hasLinkedRecords($alvoId)) {
-                    $mantidas++;
+                if (!Event::podeExcluir($alvo) || Event::hasLinkedRecords($alvoId)) {
+                    if (Event::podeExcluir($alvo)) {
+                        $mantidas++;
+                    }
                     continue;
                 }
                 $stmt->execute([':id' => $alvoId]);
@@ -770,6 +896,11 @@ final class EventController extends Controller
                 $pdo->rollBack();
             }
             throw $exception;
+        }
+
+        if ($excluidas === 0 && !$excluiuAtual && $mantidas === 0) {
+            flash('error', 'Eventos em andamento ou encerrados não podem ser excluídos.');
+            redirect('/eventos/' . $eventoId);
         }
 
         flash('success', $this->mensagemExclusao($escopo, $excluidas, $mantidas, $excluiuAtual));
@@ -1388,5 +1519,138 @@ final class EventController extends Controller
         }
 
         return ['path' => 'storage/comprovantes/' . $filename, 'error' => null];
+    }
+
+    /** @param list<string> $errors */
+    private function renderPhotoForm(array $user, array $evento, array $errors, string $descricao): void
+    {
+        $participacao = Event::findParticipation((int) $evento['id'], (int) $user['id']);
+        $this->view('events/photo', [
+            'title' => 'Nova foto',
+            'user' => $user,
+            'currentPath' => '/eventos',
+            'evento' => $evento,
+            'podeEnviar' => $participacao !== null && ($participacao['status'] ?? '') !== 'cancelado',
+            'errors' => $errors,
+            'descricao' => $descricao,
+        ]);
+    }
+
+    /** @return array{path: ?string, error: ?string} */
+    private function storeEventPhoto(int $eventoId, int $userId): array
+    {
+        if (!isset($_FILES['foto']) || !is_array($_FILES['foto'])) {
+            return ['path' => null, 'error' => 'Escolha uma foto do evento.'];
+        }
+
+        $error = (int) ($_FILES['foto']['error'] ?? UPLOAD_ERR_NO_FILE);
+        if ($error === UPLOAD_ERR_NO_FILE) {
+            return ['path' => null, 'error' => 'Escolha uma foto do evento.'];
+        }
+        if ($error !== UPLOAD_ERR_OK) {
+            return ['path' => null, 'error' => 'Não foi possível enviar a foto. Tente novamente.'];
+        }
+
+        $tmp = (string) ($_FILES['foto']['tmp_name'] ?? '');
+        $size = (int) ($_FILES['foto']['size'] ?? 0);
+        if ($tmp === '' || !is_uploaded_file($tmp) || $size <= 0) {
+            return ['path' => null, 'error' => 'Arquivo de foto inválido.'];
+        }
+        if ($size > 5 * 1024 * 1024) {
+            return ['path' => null, 'error' => 'A foto deve ter no máximo 5 MB.'];
+        }
+
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        $mime = (string) $finfo->file($tmp);
+        $extensions = [
+            'image/jpeg' => 'jpg',
+            'image/png' => 'png',
+            'image/webp' => 'webp',
+            'image/gif' => 'gif',
+        ];
+        if (!isset($extensions[$mime])) {
+            return ['path' => null, 'error' => 'Use uma imagem JPG, PNG, WEBP ou GIF.'];
+        }
+
+        $directory = ROOT_PATH . '/public/uploads/eventos';
+        if (!is_dir($directory) && !mkdir($directory, 0755, true) && !is_dir($directory)) {
+            return ['path' => null, 'error' => 'Não foi possível salvar a foto.'];
+        }
+
+        $filename = $eventoId . '-' . $userId . '-' . bin2hex(random_bytes(8)) . '.' . $extensions[$mime];
+        $destination = $directory . '/' . $filename;
+        if (!move_uploaded_file($tmp, $destination)) {
+            return ['path' => null, 'error' => 'Não foi possível salvar a foto.'];
+        }
+
+        return ['path' => '/uploads/eventos/' . $filename, 'error' => null];
+    }
+
+    private function removeEventPhotoFile(string $path): void
+    {
+        if (!str_starts_with($path, '/uploads/eventos/')) {
+            return;
+        }
+
+        $filename = basename($path);
+        $absolute = ROOT_PATH . '/public/uploads/eventos/' . $filename;
+        if (is_file($absolute)) {
+            unlink($absolute);
+        }
+    }
+
+    private function aguardarInscricao(int $eventoId, int $userId): int
+    {
+        $quando = (int) ($_SESSION['inscricao_em'][$userId][$eventoId] ?? 0);
+        if ($quando <= 0) {
+            return 0;
+        }
+
+        return max(0, self::INSCRICAO_INTERVALO - (time() - $quando));
+    }
+
+    private function marcarInscricao(int $eventoId, int $userId): void
+    {
+        $_SESSION['inscricao_em'][$userId][$eventoId] = time();
+    }
+
+    private function mensagemEsperaInscricao(int $segundos): string
+    {
+        $unidade = $segundos === 1 ? 'segundo' : 'segundos';
+
+        return 'Aguarde ' . $segundos . ' ' . $unidade . ' para alterar a inscrição.';
+    }
+
+    /** @return array{itens: list<array<string, mixed>>, pagina: int, paginas: int} */
+    private function fotosDaPagina(int $eventoId): array
+    {
+        $todas = Event::listPhotos($eventoId);
+        $paginas = max(1, (int) ceil(count($todas) / self::FOTOS_POR_PAGINA));
+        $pagina = (int) request('pagina');
+        if ($pagina < 1) {
+            $pagina = 1;
+        }
+        if ($pagina > $paginas) {
+            $pagina = $paginas;
+        }
+
+        return [
+            'itens' => array_values(array_slice(
+                $todas,
+                ($pagina - 1) * self::FOTOS_POR_PAGINA,
+                self::FOTOS_POR_PAGINA
+            )),
+            'pagina' => $pagina,
+            'paginas' => $paginas,
+        ];
+    }
+
+    private function redirectAbaFotos(int $eventoId, int $pagina = 1): void
+    {
+        $url = '/eventos/' . $eventoId . '?aba=fotos';
+        if ($pagina > 1) {
+            $url .= '&pagina=' . $pagina;
+        }
+        redirect($url);
     }
 }

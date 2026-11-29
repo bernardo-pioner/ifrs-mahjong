@@ -71,6 +71,19 @@ final class EmailCode
             'modificador' => '+' . $minutes . ' minutes',
         ]);
 
+        if ($finalidade === 'verificar_email') {
+            $cap = $pdo->prepare(
+                "UPDATE codigos_email
+                 SET expira_em = (
+                     SELECT datetime(criado_em, '+24 hours')
+                     FROM usuarios
+                     WHERE id = :usuario_id
+                 )
+                 WHERE id = last_insert_rowid()"
+            );
+            $cap->execute(['usuario_id' => $userId]);
+        }
+
         return $plain;
     }
 

@@ -38,48 +38,142 @@ final class Event
 
     public static function isEmAndamento(array $evento): bool
     {
-        $data = '';
+        return self::status($evento) === 'em_andamento';
+    }
+
+    public static function isEncerrado(array $evento): bool
+    {
+        return self::status($evento) === 'encerrado';
+    }
+
+    public static function podeExcluir(array $evento): bool
+    {
+        return in_array(self::status($evento), ['aberto', 'fechado'], true);
+    }
+
+    public static function status(array $evento, ?DateTimeImmutable $agora = null): string
+    {
+        $agora ??= new DateTimeImmutable('now');
+        $periodo = self::periodo($evento);
+        $inicio = $periodo['inicio'];
+        $fim = $periodo['fim'];
+
+        if ($fim !== null && $agora > $fim) {
+            return 'encerrado';
+        }
+
+        if ($inicio !== null && $agora >= $inicio) {
+            return 'em_andamento';
+        }
+
+        $temVaga = array_key_exists('tem_vaga', $evento)
+            ? (bool) $evento['tem_vaga']
+            : self::hasCapacity($evento);
+
+        return $temVaga ? 'aberto' : 'fechado';
+    }
+
+    public static function statusLabel(string $status): string
+    {
+        return match ($status) {
+            'fechado' => 'Fechado',
+            'em_andamento' => 'Em andamento',
+            'encerrado' => 'Encerrado',
+            default => 'Aberto',
+        };
+    }
+
+    public static function statusClass(string $status): string
+    {
+        return match ($status) {
+            'fechado' => 'is-off',
+            'em_andamento' => 'is-running',
+            'encerrado' => 'is-ended',
+            default => 'is-on',
+        };
+    }
+
+    /** @return array{inicio: ?DateTimeImmutable, fim: ?DateTimeImmutable} */
+    public static function periodo(array $evento): array
+    {
+        if (!isset($evento['dias']) && (int) ($evento['id'] ?? 0) > 0) {
+            $evento['dias'] = self::daysFor((int) $evento['id']);
+        }
+
+        $inicios = [];
+        $ultimoInicio = null;
+        $ultimoFim = null;
         $dias = $evento['dias'] ?? null;
         if (is_array($dias)) {
             foreach ($dias as $dia) {
                 if (!is_array($dia)) {
                     continue;
                 }
-                $fim = trim((string) ($dia['data_fim'] ?? ''));
-                $inicio = trim((string) ($dia['data_inicio'] ?? ''));
-                $candidato = $fim !== '' ? $fim : $inicio;
-                if ($candidato > $data) {
-                    $data = $candidato;
+                $inicio = self::parseMomento((string) ($dia['data_inicio'] ?? ''));
+                if ($inicio === null) {
+                    continue;
+                }
+                $inicios[] = $inicio;
+                $fim = self::parseMomento((string) ($dia['data_fim'] ?? ''));
+                if ($ultimoInicio === null || $inicio > $ultimoInicio) {
+                    $ultimoInicio = $inicio;
+                    $ultimoFim = $fim;
                 }
             }
         }
 
-        if ($data === '') {
-            $data = trim((string) ($evento['data_fim'] ?? ''));
-        }
-        if ($data === '') {
-            $data = trim((string) ($evento['data_inicio'] ?? ''));
+        if ($inicios === []) {
+            $inicio = self::parseMomento((string) ($evento['data_inicio'] ?? ''));
+            $fim = self::parseMomento((string) ($evento['data_fim'] ?? ''));
+            if ($inicio !== null) {
+                $inicios[] = $inicio;
+                $ultimoInicio = $inicio;
+                $ultimoFim = $fim;
+            }
         }
 
-        if ($data === '' || !preg_match('/^(\d{4}-\d{2}-\d{2})/', $data, $dia)) {
-            return true;
+        if ($inicios === []) {
+            return ['inicio' => null, 'fim' => null];
         }
 
-        $ontem = (new DateTimeImmutable('today'))->modify('-1 day')->format('Y-m-d');
+        usort($inicios, static fn (DateTimeImmutable $a, DateTimeImmutable $b): int => $a <=> $b);
+        $fimPeriodo = $ultimoFim ?? ($ultimoInicio !== null ? $ultimoInicio->setTime(23, 59, 59) : null);
 
-        return $dia[1] > $ontem;
+        return [
+            'inicio' => $inicios[0],
+            'fim' => $fimPeriodo,
+        ];
     }
 
-    public static function isEncerrado(array $evento): bool
+    private static function parseMomento(string $valor): ?DateTimeImmutable
     {
-        return !self::isEmAndamento($evento);
+        $valor = trim($valor);
+        if ($valor === '') {
+            return null;
+        }
+
+        foreach (['!Y-m-d H:i:s', '!Y-m-d H:i'] as $formato) {
+            $momento = DateTimeImmutable::createFromFormat($formato, $valor);
+            $erros = DateTimeImmutable::getLastErrors();
+            if (
+                $momento instanceof DateTimeImmutable
+                && ($erros === false || ($erros['warning_count'] === 0 && $erros['error_count'] === 0))
+            ) {
+                return $momento;
+            }
+        }
+
+        try {
+            return new DateTimeImmutable($valor);
+        } catch (Exception) {
+            return null;
+        }
     }
 
     public static function cancelarInscricoesPendentesEncerradas(): void
     {
-        $limite = (new DateTimeImmutable('today'))->modify('-1 day')->format('Y-m-d');
         $referencia = "COALESCE(NULLIF(e.data_fim, ''), NULLIF(e.data_inicio, ''))";
-        $stmt = db()->prepare(
+        db()->exec(
             "UPDATE evento_participantes
              SET status = 'cancelado'
              WHERE status = 'pendente'
@@ -87,10 +181,9 @@ final class Event
                    SELECT e.id
                    FROM eventos e
                    WHERE {$referencia} IS NOT NULL
-                     AND date({$referencia}) <= :limite
+                     AND datetime({$referencia}) <= datetime('now', 'localtime')
                )"
         );
-        $stmt->execute([':limite' => $limite]);
     }
 
     /** @return list<array<string, mixed>> */
@@ -100,17 +193,20 @@ final class Event
             return [];
         }
 
-        $referencia = "COALESCE(NULLIF(data_fim, ''), NULLIF(data_inicio, ''))";
         $stmt = db()->prepare(
-            "SELECT *
+            'SELECT *
              FROM eventos
              WHERE serie_id = :serie
-               AND ({$referencia} IS NULL OR date({$referencia}) > date('now', 'localtime', '-1 day'))
-             ORDER BY data_inicio ASC, id ASC"
+             ORDER BY data_inicio ASC, id ASC'
         );
         $stmt->execute([':serie' => $serieId]);
+        $eventos = $stmt->fetchAll();
+        self::attachDays($eventos);
 
-        return $stmt->fetchAll();
+        return array_values(array_filter(
+            $eventos,
+            static fn (array $evento): bool => !self::isEncerrado($evento)
+        ));
     }
 
     public static function hasSeriesChoice(?int $serieId, ?string $dataInicio, int $eventoId): bool
@@ -273,6 +369,62 @@ final class Event
         return self::countActiveParticipants((int) $evento['id']) < $details['limite'];
     }
 
+    /** @param list<array<string, mixed>> $eventos */
+    public static function attachCapacity(array &$eventos): void
+    {
+        if ($eventos === []) {
+            return;
+        }
+
+        $ids = [];
+        foreach ($eventos as $evento) {
+            $id = (int) ($evento['id'] ?? 0);
+            if ($id > 0) {
+                $ids[] = $id;
+            }
+        }
+        $ids = array_values(array_unique($ids));
+        if ($ids === []) {
+            return;
+        }
+
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $ocupadas = [];
+        $stmt = db()->prepare(
+            "SELECT evento_id, COUNT(*) AS total
+             FROM evento_participantes
+             WHERE status = 'aprovado'
+               AND suplente = 0
+               AND evento_id IN ($placeholders)
+             GROUP BY evento_id"
+        );
+        $stmt->execute($ids);
+        foreach ($stmt->fetchAll() as $row) {
+            $ocupadas[(int) $row['evento_id']] = (int) $row['total'];
+        }
+
+        $limites = [];
+        foreach ([
+            'SELECT evento_id, maximo_participantes AS limite FROM torneios WHERE evento_id IN (' . $placeholders . ')',
+            'SELECT evento_id, vagas AS limite FROM oficinas WHERE evento_id IN (' . $placeholders . ')',
+        ] as $sql) {
+            $stmt = db()->prepare($sql);
+            $stmt->execute($ids);
+            foreach ($stmt->fetchAll() as $row) {
+                if ($row['limite'] !== null) {
+                    $limites[(int) $row['evento_id']] = (int) $row['limite'];
+                }
+            }
+        }
+
+        foreach ($eventos as &$evento) {
+            $id = (int) ($evento['id'] ?? 0);
+            $limite = $limites[$id] ?? null;
+            $evento['tem_vaga'] = $limite === null || $limite < 1 || ($ocupadas[$id] ?? 0) < $limite;
+        }
+        unset($evento);
+    }
+
     public static function findParticipation(int $eventoId, int $participanteId): ?array
     {
         $stmt = db()->prepare(
@@ -286,6 +438,67 @@ final class Event
         $row = $stmt->fetch();
 
         return $row ?: null;
+    }
+
+    /** @return list<array<string, mixed>> */
+    public static function listPhotos(int $eventoId): array
+    {
+        $stmt = db()->prepare(
+            'SELECT f.id, f.usuario_id, f.mensagem, f.arquivo, f.criada_em,
+                    u.apelido AS username, u.nome, p.foto AS photo
+             FROM evento_fotos f
+             INNER JOIN usuarios u ON u.id = f.usuario_id
+             LEFT JOIN participantes p ON p.usuario_id = u.id
+             WHERE f.evento_id = :evento_id
+             ORDER BY f.id DESC'
+        );
+        $stmt->execute([':evento_id' => $eventoId]);
+
+        return $stmt->fetchAll();
+    }
+
+    public static function addPhoto(int $eventoId, int $usuarioId, string $mensagem, string $arquivo): void
+    {
+        $stmt = db()->prepare(
+            'INSERT INTO evento_fotos (evento_id, usuario_id, mensagem, arquivo)
+             VALUES (:evento_id, :usuario_id, :mensagem, :arquivo)'
+        );
+        $stmt->execute([
+            ':evento_id' => $eventoId,
+            ':usuario_id' => $usuarioId,
+            ':mensagem' => $mensagem,
+            ':arquivo' => $arquivo,
+        ]);
+    }
+
+    public static function deletePhoto(int $eventoId, int $photoId, int $usuarioId, bool $asManager): ?string
+    {
+        $stmt = db()->prepare(
+            'SELECT usuario_id, arquivo
+             FROM evento_fotos
+             WHERE id = :id AND evento_id = :evento_id'
+        );
+        $stmt->execute([
+            ':id' => $photoId,
+            ':evento_id' => $eventoId,
+        ]);
+        $row = $stmt->fetch();
+        if (!$row) {
+            return null;
+        }
+        if (!$asManager && (int) $row['usuario_id'] !== $usuarioId) {
+            return null;
+        }
+
+        $delete = db()->prepare(
+            'DELETE FROM evento_fotos WHERE id = :id AND evento_id = :evento_id'
+        );
+        $delete->execute([
+            ':id' => $photoId,
+            ':evento_id' => $eventoId,
+        ]);
+
+        return (string) $row['arquivo'];
     }
 
     /** @return list<array<string, mixed>> */

@@ -1,5 +1,9 @@
 # Uploads de perfil
 /public/uploads/avatars/*
+
+# Fotos de eventos
+/public/uploads/eventos/*
+!/public/uploads/eventos/.gitkeep
 !/public/uploads/avatars/.gitkeep
 
 # Comprovantes de pagamento

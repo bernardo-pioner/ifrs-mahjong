@@ -295,6 +295,19 @@ CREATE TABLE IF NOT EXISTS notificacoes (
 
 CREATE INDEX IF NOT EXISTS idx_notificacoes_usuario ON notificacoes(usuario_id, ocorrido_em);
 
+CREATE TABLE IF NOT EXISTS evento_fotos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    evento_id INTEGER NOT NULL,
+    usuario_id INTEGER NOT NULL,
+    mensagem TEXT NOT NULL,
+    arquivo TEXT NOT NULL,
+    criada_em TEXT NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY (evento_id) REFERENCES eventos(id) ON DELETE CASCADE,
+    FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_evento_fotos_evento ON evento_fotos(evento_id, id);
+
 /*
 -- ============================================
 -- DADOS DE TESTE: PARTIDA CASUAL

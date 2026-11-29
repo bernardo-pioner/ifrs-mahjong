@@ -38,7 +38,9 @@ $userId = (int) ($user['id'] ?? 0);
 $taxa = (float) ($details['taxa'] ?? 0);
 $limite = $details['limite'] ?? null;
 $premiacao = is_array($details['premiacao'] ?? null) ? $details['premiacao'] : [];
-$eventoEncerrado = Event::isEncerrado($evento);
+$situacaoEvento = Event::status($evento);
+$eventoEncerrado = $situacaoEvento === 'encerrado';
+$podeExcluirEvento = Event::podeExcluir($evento);
 $precisaPagamento = in_array($evento['tipo'], ['torneio', 'oficina'], true) && $taxa > 0;
 $jaInscrito = $minhaParticipacao !== null && ($minhaParticipacao['status'] ?? '') !== 'cancelado';
 $statusInscricao = (string) ($minhaParticipacao['status'] ?? '');
@@ -49,6 +51,12 @@ $temComprovante = is_array($meuPagamento) && !empty($meuPagamento['comprovante']
 $podeEnviarComprovante = $jaInscrito
     && $precisaPagamento
     && $statusInscricao === 'pendente';
+$inscricaoAguarde = (int) ($inscricaoAguarde ?? 0);
+$textoEsperaInscricao = static function (int $segundos): string {
+    $unidade = $segundos === 1 ? 'segundo' : 'segundos';
+
+    return 'Aguarde ' . $segundos . ' ' . $unidade . ' para alterar a inscrição.';
+};
 
 ?>
 
@@ -65,6 +73,9 @@ $podeEnviarComprovante = $jaInscrito
             </span>
             <span class="event-modality">
                 <?= e(eventModalidadeLabel($evento['modalidade'] ?? null)) ?>
+            </span>
+            <span class="status <?= e(Event::statusClass($situacaoEvento)) ?>">
+                <?= e(Event::statusLabel($situacaoEvento)) ?>
             </span>
         </div>
 
@@ -200,6 +211,7 @@ $podeEnviarComprovante = $jaInscrito
                             <p>
                                 Comprovante enviado.
                                 <a
+                                    class="event-receipt-link"
                                     href="/eventos/<?= $eventoId ?>/comprovantes/<?= $userId ?>"
                                     target="_blank"
                                     rel="noopener"
@@ -262,11 +274,27 @@ $podeEnviarComprovante = $jaInscrito
                             method="post"
                             action="/eventos/<?= $eventoId ?>/desinscrever"
                             class="event-register-form"
+                            id="unregister-form"
+                            data-registration-form
+                            data-registration-confirm
                         >
                             <?= csrfField() ?>
-                            <button class="button button-secondary" type="submit">
+                            <button
+                                class="button button-secondary event-registration-action"
+                                type="submit"
+                                data-registration-action
+                                <?= $inscricaoAguarde > 0 ? 'disabled' : '' ?>
+                            >
                                 Cancelar inscrição
                             </button>
+                            <p
+                                class="hint"
+                                id="registration-wait"
+                                data-registration-wait="<?= $inscricaoAguarde ?>"
+                                <?= $inscricaoAguarde > 0 ? '' : 'hidden' ?>
+                            >
+                                <?= $inscricaoAguarde > 0 ? e($textoEsperaInscricao($inscricaoAguarde)) : '' ?>
+                            </p>
                         </form>
                     <?php endif; ?>
                 <?php elseif ($eventoEncerrado): ?>
@@ -278,6 +306,7 @@ $podeEnviarComprovante = $jaInscrito
                         method="post"
                         action="/eventos/<?= $eventoId ?>/inscrever"
                         class="event-register-form"
+                        data-registration-form
                     >
                         <?= csrfField() ?>
 
@@ -292,16 +321,59 @@ $podeEnviarComprovante = $jaInscrito
                             <p>Confirme sua inscrição neste evento.</p>
                         <?php endif; ?>
 
-                        <button class="button button-primary" type="submit">
+                        <button
+                            class="button button-primary event-registration-action"
+                            type="submit"
+                            data-registration-action
+                            <?= $inscricaoAguarde > 0 ? 'disabled' : '' ?>
+                        >
                             Inscrever-se
                         </button>
+                        <p
+                            class="hint"
+                            id="registration-wait"
+                            data-registration-wait="<?= $inscricaoAguarde ?>"
+                            <?= $inscricaoAguarde > 0 ? '' : 'hidden' ?>
+                        >
+                            <?= $inscricaoAguarde > 0 ? e($textoEsperaInscricao($inscricaoAguarde)) : '' ?>
+                        </p>
                     </form>
                 <?php endif; ?>
             </section>
 
+            <div
+                id="unregister-modal"
+                class="series-choice-modal"
+                hidden
+                aria-hidden="true"
+            >
+                <div class="series-choice-backdrop" data-close-unregister></div>
+                <div
+                    class="series-choice-dialog"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="unregister-title"
+                    aria-describedby="unregister-text"
+                >
+                    <button type="button" class="user-details-close" data-close-unregister aria-label="Fechar">×</button>
+                    <h2 id="unregister-title">Cancelar inscrição</h2>
+                    <p id="unregister-text">Tem certeza que deseja cancelar sua inscrição neste evento?</p>
+                    <div class="series-choice-actions">
+                        <button type="button" class="button button-secondary" data-close-unregister>Voltar</button>
+                        <button type="button" class="button button-primary" id="unregister-confirm">Cancelar inscrição</button>
+                    </div>
+                </div>
+            </div>
+
         <?php
         $mostraPartidas = in_array($evento['tipo'], ['encontro', 'oficina'], true);
-        $abaPartidas = $mostraPartidas && request('aba') === 'partidas';
+        $abasEvento = ['inscritos'];
+        if ($mostraPartidas) {
+            $abasEvento[] = 'partidas';
+        }
+        $abasEvento[] = 'fotos';
+        $abaPedido = request('aba');
+        $abaAtual = in_array($abaPedido, $abasEvento, true) ? $abaPedido : 'inscritos';
         $inscricaoOficinaPendente = ($evento['tipo'] ?? '') === 'oficina'
             && $statusInscricao === 'pendente';
         $totalInscritos = 0;
@@ -383,6 +455,7 @@ $podeEnviarComprovante = $jaInscrito
 
                             <?php if (!empty($participante['pode_ver_comprovante'])): ?>
                                 <a
+                                    class="event-receipt-link"
                                     href="/eventos/<?= $eventoId ?>/comprovantes/<?= (int) $participante['usuario_id'] ?>"
                                     target="_blank"
                                     rel="noopener"
@@ -421,41 +494,55 @@ $podeEnviarComprovante = $jaInscrito
         };
         ?>
 
-        <?php if ($mostraPartidas): ?>
-            <div class="event-form-divider"></div>
-            <div class="event-show-tabs" role="tablist" aria-label="Conteúdo do evento">
-                <button
-                    type="button"
-                    class="event-show-tab"
-                    id="tab-inscritos"
-                    role="tab"
-                    aria-controls="panel-inscritos"
-                    aria-selected="<?= $abaPartidas ? 'false' : 'true' ?>"
-                    tabindex="<?= $abaPartidas ? '-1' : '0' ?>"
-                >
-                    Inscritos
-                </button>
+        <div class="event-form-divider"></div>
+        <div class="event-show-tabs" role="tablist" aria-label="Conteúdo do evento">
+            <button
+                type="button"
+                class="event-show-tab"
+                id="tab-inscritos"
+                role="tab"
+                data-tab="inscritos"
+                aria-controls="panel-inscritos"
+                aria-selected="<?= $abaAtual === 'inscritos' ? 'true' : 'false' ?>"
+                tabindex="<?= $abaAtual === 'inscritos' ? '0' : '-1' ?>"
+            >
+                Inscritos
+            </button>
+            <?php if ($mostraPartidas): ?>
                 <button
                     type="button"
                     class="event-show-tab"
                     id="tab-partidas"
                     role="tab"
+                    data-tab="partidas"
                     aria-controls="panel-partidas"
-                    aria-selected="<?= $abaPartidas ? 'true' : 'false' ?>"
-                    tabindex="<?= $abaPartidas ? '0' : '-1' ?>"
+                    aria-selected="<?= $abaAtual === 'partidas' ? 'true' : 'false' ?>"
+                    tabindex="<?= $abaAtual === 'partidas' ? '0' : '-1' ?>"
                 >
                     Partidas
                 </button>
-            </div>
-        <?php else: ?>
-            <div class="event-form-divider"></div>
-        <?php endif; ?>
+            <?php endif; ?>
+            <button
+                type="button"
+                class="event-show-tab"
+                id="tab-fotos"
+                role="tab"
+                data-tab="fotos"
+                aria-controls="panel-fotos"
+                aria-selected="<?= $abaAtual === 'fotos' ? 'true' : 'false' ?>"
+                tabindex="<?= $abaAtual === 'fotos' ? '0' : '-1' ?>"
+            >
+                Fotos
+            </button>
+        </div>
 
         <section
             class="event-participants"
             id="panel-inscritos"
-            <?= $mostraPartidas ? 'role="tabpanel" aria-labelledby="tab-inscritos"' : '' ?>
-            <?= $abaPartidas ? 'hidden' : '' ?>
+            role="tabpanel"
+            aria-labelledby="tab-inscritos"
+            data-event-panel="inscritos"
+            <?= $abaAtual === 'inscritos' ? '' : 'hidden' ?>
         >
             <?php if (!$mostraPartidas): ?>
                 <h2>Participantes inscritos (<?= $totalInscritos ?>)</h2>
@@ -511,7 +598,8 @@ $podeEnviarComprovante = $jaInscrito
                 id="panel-partidas"
                 role="tabpanel"
                 aria-labelledby="tab-partidas"
-                <?= $abaPartidas ? '' : 'hidden' ?>
+                data-event-panel="partidas"
+                <?= $abaAtual === 'partidas' ? '' : 'hidden' ?>
             >
                 <div class="event-match-list">
                     <?php if ($inscricaoOficinaPendente): ?>
@@ -616,6 +704,192 @@ $podeEnviarComprovante = $jaInscrito
             </section>
         <?php endif; ?>
 
+        <section
+            class="event-participants"
+            id="panel-fotos"
+            role="tabpanel"
+            aria-labelledby="tab-fotos"
+            data-event-panel="fotos"
+            <?= $abaAtual === 'fotos' ? '' : 'hidden' ?>
+        >
+            <div class="event-match-list">
+                <?php if ($jaInscrito): ?>
+                    <a class="event-match-add" href="/eventos/<?= $eventoId ?>/fotos/nova">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M12 5v14M5 12h14"></path>
+                        </svg>
+                        Nova foto
+                    </a>
+                <?php endif; ?>
+
+                <?php if (($fotos ?? []) === []): ?>
+                    <p class="event-participants-empty">
+                        <?= $jaInscrito
+                            ? 'Nenhuma foto neste evento.'
+                            : 'Inscreva-se no evento para adicionar fotos.' ?>
+                    </p>
+                <?php else: ?>
+                    <div class="event-photo-mosaic">
+                        <?php foreach ($fotos as $foto): ?>
+                            <?php
+                            $nomeFoto = trim((string) ($foto['username'] ?? ''));
+                            if ($nomeFoto === '') {
+                                $nomeFoto = trim((string) ($foto['nome'] ?? ''));
+                            }
+                            if ($nomeFoto === '') {
+                                $nomeFoto = 'Participante';
+                            }
+                            $descricaoFoto = trim((string) preg_replace('/\s+/u', ' ', (string) ($foto['mensagem'] ?? '')));
+                            if (mb_strlen($descricaoFoto) > 30) {
+                                $descricaoFoto = mb_substr($descricaoFoto, 0, 30);
+                            }
+                            $avatarFoto = userPhotoUrl(['photo' => (string) ($foto['photo'] ?? '')]) ?? '';
+                            $podeExcluirFoto = (int) ($foto['usuario_id'] ?? 0) === $userId
+                                || $ehAdmin
+                                || isModerator($user);
+                            $excluirFotoUrl = '/eventos/' . $eventoId . '/fotos/' . (int) $foto['id'] . '/excluir';
+                            ?>
+                            <div class="event-photo-tile-wrap">
+                                <button
+                                    type="button"
+                                    class="event-photo-tile"
+                                    data-photo-open
+                                    data-src="<?= e((string) $foto['arquivo']) ?>"
+                                    data-name="<?= e($nomeFoto) ?>"
+                                    data-avatar="<?= e($avatarFoto) ?>"
+                                    data-description="<?= e($descricaoFoto) ?>"
+                                    <?php if ($podeExcluirFoto): ?>
+                                        data-delete="<?= e($excluirFotoUrl) ?>"
+                                    <?php endif; ?>
+                                    aria-label="Abrir foto de <?= e($nomeFoto) ?>"
+                                >
+                                    <img src="<?= e((string) $foto['arquivo']) ?>" alt="">
+                                </button>
+                                <?php if ($podeExcluirFoto): ?>
+                                    <button
+                                        type="button"
+                                        class="event-photo-trash"
+                                        data-delete-photo="<?= e($excluirFotoUrl) ?>"
+                                        aria-label="Excluir foto de <?= e($nomeFoto) ?>"
+                                    >
+                                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                                            <path d="M9.2 5V3.4a1 1 0 0 1 1-1h3.6a1 1 0 0 1 1 1V5"></path>
+                                            <path d="M4.2 6.2h15.6"></path>
+                                            <path d="M6.4 6.2l.9 12.4a1.4 1.4 0 0 0 1.4 1.3h6.6a1.4 1.4 0 0 0 1.4-1.3l.9-12.4"></path>
+                                            <path d="M10 9.2v7.4"></path>
+                                            <path d="M12 9.2v7.4"></path>
+                                            <path d="M14 9.2v7.4"></path>
+                                        </svg>
+                                    </button>
+                                <?php endif; ?>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                    <?php if (($fotosPaginas ?? 1) > 1): ?>
+                        <?php
+                        $fotosPagina = (int) ($fotosPagina ?? 1);
+                        $fotosPaginas = (int) $fotosPaginas;
+                        $linkFotos = static function (int $pagina) use ($eventoId): string {
+                            $url = '/eventos/' . $eventoId . '?aba=fotos';
+                            if ($pagina > 1) {
+                                $url .= '&pagina=' . $pagina;
+                            }
+                            return $url;
+                        };
+                        ?>
+                        <nav class="notice-pager event-photo-pager" aria-label="Paginação de fotos">
+                            <?php if ($fotosPagina > 1): ?>
+                                <a href="<?= e($linkFotos($fotosPagina - 1)) ?>">Anterior</a>
+                            <?php else: ?>
+                                <button type="button" disabled>Anterior</button>
+                            <?php endif; ?>
+                            <span class="notice-pager-status">
+                                Página
+                                <select data-photo-page aria-label="Página">
+                                    <?php for ($numero = 1; $numero <= $fotosPaginas; $numero++): ?>
+                                        <option value="<?= e($linkFotos($numero)) ?>" <?= $numero === $fotosPagina ? 'selected' : '' ?>><?= $numero ?></option>
+                                    <?php endfor; ?>
+                                </select>
+                                de <?= $fotosPaginas ?>
+                            </span>
+                            <?php if ($fotosPagina < $fotosPaginas): ?>
+                                <a href="<?= e($linkFotos($fotosPagina + 1)) ?>">Próxima</a>
+                            <?php else: ?>
+                                <button type="button" disabled>Próxima</button>
+                            <?php endif; ?>
+                        </nav>
+                    <?php endif; ?>
+                <?php endif; ?>
+            </div>
+        </section>
+
+        <div id="event-photo-modal" class="event-photo-modal" hidden aria-hidden="true">
+            <div class="event-photo-backdrop" data-close-photo></div>
+            <button type="button" class="event-photo-nav event-photo-nav--prev" data-photo-step="-1" hidden aria-label="Foto anterior">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M15 6l-6 6 6 6"></path>
+                </svg>
+            </button>
+            <div
+                class="event-photo-dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="event-photo-title"
+            >
+                <header class="event-photo-head">
+                    <span class="user-table-avatar" aria-hidden="true">
+                        <img id="event-photo-avatar" alt="" hidden>
+                        <span id="event-photo-avatar-icon" class="icon icon-user"></span>
+                    </span>
+                    <h2 id="event-photo-title"></h2>
+                    <button type="button" class="user-details-close" data-close-photo aria-label="Fechar">×</button>
+                </header>
+                <img id="event-photo-image" alt="">
+                <div class="event-photo-caption" id="event-photo-caption" hidden>
+                    <p id="event-photo-text" hidden></p>
+                    <form id="event-photo-delete" method="post" action="#" hidden>
+                        <?= csrfField() ?>
+                        <button type="submit" class="event-photo-delete">Excluir</button>
+                    </form>
+                </div>
+            </div>
+            <button type="button" class="event-photo-nav event-photo-nav--next" data-photo-step="1" hidden aria-label="Próxima foto">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M9 6l6 6-6 6"></path>
+                </svg>
+            </button>
+        </div>
+
+        <div
+            id="photo-delete-modal"
+            class="series-choice-modal event-photo-confirm"
+            hidden
+            aria-hidden="true"
+        >
+            <div class="series-choice-backdrop" data-close-photo-delete></div>
+            <div
+                class="series-choice-dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="photo-delete-title"
+            >
+                <button type="button" class="user-details-close" data-close-photo-delete aria-label="Fechar">×</button>
+                <h2 id="photo-delete-title">Excluir foto</h2>
+                <p>Esta ação não poderá ser desfeita.</p>
+                <form
+                    id="photo-delete-form"
+                    method="post"
+                    action="#"
+                    class="series-choice-actions"
+                >
+                    <?= csrfField() ?>
+                    <input type="hidden" name="pagina" value="<?= (int) ($fotosPagina ?? 1) ?>">
+                    <button type="button" class="button button-secondary" data-close-photo-delete>Cancelar</button>
+                    <button type="submit" class="button button-primary">Excluir</button>
+                </form>
+            </div>
+        </div>
+
         <?php if ($podeGerirEvento && !empty($participantes)): ?>
             <div
                 id="participant-actions-menu"
@@ -694,38 +968,39 @@ $podeEnviarComprovante = $jaInscrito
             </div>
         <?php endif; ?>
 
-        <?php if ($podeGerirEvento): ?>
+        <?php if ($podeGerirEvento && !$eventoEncerrado): ?>
             <div class="event-form-divider"></div>
 
             <div class="event-form-actions">
-                <?php if (!$eventoEncerrado): ?>
-                    <a
-                        class="button button-secondary"
-                        href="/eventos/<?= $eventoId ?>/editar"
-                    >
-                        Editar evento
-                    </a>
-                <?php endif; ?>
-
-                <form
-                    id="form-excluir-evento"
-                    method="post"
-                    action="/eventos/<?= $eventoId ?>/excluir"
+                <a
+                    class="button button-secondary"
+                    href="/eventos/<?= $eventoId ?>/editar"
                 >
-                    <?= csrfField() ?>
-                    <?php if ($perguntarSerie): ?>
-                        <input type="hidden" name="excluir_serie" id="excluir_serie" value="atual">
-                    <?php endif; ?>
+                    Editar evento
+                </a>
 
-                    <button
-                        class="button button-secondary"
-                        type="submit"
+                <?php if ($podeExcluirEvento): ?>
+                    <form
+                        id="form-excluir-evento"
+                        method="post"
+                        action="/eventos/<?= $eventoId ?>/excluir"
                     >
-                        Excluir evento
-                    </button>
-                </form>
+                        <?= csrfField() ?>
+                        <?php if ($perguntarSerie): ?>
+                            <input type="hidden" name="excluir_serie" id="excluir_serie" value="atual">
+                        <?php endif; ?>
+
+                        <button
+                            class="button button-secondary"
+                            type="submit"
+                        >
+                            Excluir evento
+                        </button>
+                    </form>
+                <?php endif; ?>
             </div>
 
+            <?php if ($podeExcluirEvento): ?>
             <div
                 id="delete-choice-modal"
                 class="series-choice-modal"
@@ -747,7 +1022,7 @@ $podeEnviarComprovante = $jaInscrito
                     >×</button>
                     <?php if ($perguntarSerie): ?>
                         <h2 id="delete-choice-title">Excluir recorrência</h2>
-                        <p>As ocorrências encerradas permanecem. O que você deseja excluir?</p>
+                        <p>Ocorrências em andamento ou encerradas permanecem. O que você deseja excluir?</p>
                         <div class="series-choice-actions is-stacked">
                             <button type="button" class="button button-secondary" id="delete-choice-current">
                                 Apenas esta ocorrência
@@ -773,6 +1048,7 @@ $podeEnviarComprovante = $jaInscrito
                     <?php endif; ?>
                 </div>
             </div>
+            <?php endif; ?>
         <?php endif; ?>
     </article>
 
@@ -1377,29 +1653,302 @@ $podeEnviarComprovante = $jaInscrito
             }
         });
 
-        const inscritosTab = document.getElementById('tab-inscritos');
-        const partidasTab = document.getElementById('tab-partidas');
-        const inscritosPanel = document.getElementById('panel-inscritos');
-        const partidasPanel = document.getElementById('panel-partidas');
+        const unregisterModal = document.getElementById('unregister-modal');
+        const unregisterForm = document.getElementById('unregister-form');
+        const unregisterConfirm = document.getElementById('unregister-confirm');
 
-        function selecionarAba(partidas) {
-            if (!inscritosTab || !partidasTab || !inscritosPanel || !partidasPanel) {
+        function closeUnregister() {
+            if (!unregisterModal || unregisterModal.hidden) {
                 return;
             }
-            inscritosTab.setAttribute('aria-selected', partidas ? 'false' : 'true');
-            partidasTab.setAttribute('aria-selected', partidas ? 'true' : 'false');
-            inscritosTab.tabIndex = partidas ? -1 : 0;
-            partidasTab.tabIndex = partidas ? 0 : -1;
-            inscritosPanel.hidden = partidas;
-            partidasPanel.hidden = !partidas;
+            unregisterModal.hidden = true;
+            unregisterModal.setAttribute('aria-hidden', 'true');
+            document.body.classList.remove('series-choice-open');
+            const trigger = unregisterForm ? unregisterForm.querySelector('[data-registration-action]') : null;
+            if (trigger) {
+                trigger.focus();
+            }
         }
 
-        if (inscritosTab && partidasTab) {
-            inscritosTab.addEventListener('click', function () {
-                selecionarAba(false);
+        function openUnregister() {
+            if (!unregisterModal) {
+                return;
+            }
+            unregisterModal.hidden = false;
+            unregisterModal.setAttribute('aria-hidden', 'false');
+            document.body.classList.add('series-choice-open');
+            const back = unregisterModal.querySelector('.button-secondary');
+            if (back) {
+                back.focus();
+            }
+        }
+
+        if (unregisterModal) {
+            unregisterModal.addEventListener('click', function (event) {
+                if (event.target.closest('[data-close-unregister]')) {
+                    closeUnregister();
+                }
             });
-            partidasTab.addEventListener('click', function () {
-                selecionarAba(true);
+        }
+
+        if (unregisterConfirm && unregisterForm) {
+            unregisterConfirm.addEventListener('click', function () {
+                unregisterForm.dataset.confirmed = '1';
+                if (typeof unregisterForm.requestSubmit === 'function') {
+                    unregisterForm.requestSubmit();
+                } else {
+                    unregisterForm.submit();
+                }
+            });
+        }
+
+        document.querySelectorAll('[data-registration-form]').forEach(function (form) {
+            form.addEventListener('submit', function (event) {
+                if (form.hasAttribute('data-registration-confirm') && form.dataset.confirmed !== '1') {
+                    event.preventDefault();
+                    openUnregister();
+                    return;
+                }
+                if (form.dataset.sent === '1') {
+                    event.preventDefault();
+                    return;
+                }
+                form.dataset.sent = '1';
+                window.setTimeout(function () {
+                    form.querySelectorAll('button').forEach(function (button) {
+                        button.disabled = true;
+                    });
+                    if (unregisterConfirm) {
+                        unregisterConfirm.disabled = true;
+                    }
+                }, 0);
+            });
+        });
+
+        const registrationWait = document.querySelector('[data-registration-wait]');
+        const registrationAction = document.querySelector('[data-registration-action]');
+        if (registrationWait && registrationAction) {
+            let restante = Number(registrationWait.dataset.registrationWait) || 0;
+            function textoEspera(segundos) {
+                return 'Aguarde ' + segundos + ' ' + (segundos === 1 ? 'segundo' : 'segundos') + ' para alterar a inscrição.';
+            }
+            function atualizarEspera() {
+                if (restante <= 0) {
+                    registrationAction.disabled = false;
+                    registrationWait.hidden = true;
+                    registrationWait.textContent = '';
+                    return;
+                }
+                registrationAction.disabled = true;
+                registrationWait.hidden = false;
+                registrationWait.textContent = textoEspera(restante);
+            }
+            atualizarEspera();
+            if (restante > 0) {
+                const esperaTimer = window.setInterval(function () {
+                    restante -= 1;
+                    atualizarEspera();
+                    if (restante <= 0) {
+                        window.clearInterval(esperaTimer);
+                    }
+                }, 1000);
+            }
+        }
+
+        const eventTabs = Array.from(document.querySelectorAll('.event-show-tab'));
+        const eventPanels = Array.from(document.querySelectorAll('[data-event-panel]'));
+
+        function selecionarAba(nome) {
+            eventTabs.forEach(function (tab) {
+                const ativo = tab.dataset.tab === nome;
+                tab.setAttribute('aria-selected', ativo ? 'true' : 'false');
+                tab.tabIndex = ativo ? 0 : -1;
+            });
+            eventPanels.forEach(function (panel) {
+                panel.hidden = panel.dataset.eventPanel !== nome;
+            });
+        }
+
+        eventTabs.forEach(function (tab) {
+            tab.addEventListener('click', function () {
+                selecionarAba(tab.dataset.tab || 'inscritos');
+            });
+        });
+
+        const photoModal = document.getElementById('event-photo-modal');
+        const photoImage = document.getElementById('event-photo-image');
+        const photoTitle = document.getElementById('event-photo-title');
+        const photoText = document.getElementById('event-photo-text');
+        const photoCaption = document.getElementById('event-photo-caption');
+        const photoDelete = document.getElementById('event-photo-delete');
+        const photoAvatar = document.getElementById('event-photo-avatar');
+        const photoAvatarIcon = document.getElementById('event-photo-avatar-icon');
+        const photoPrev = photoModal ? photoModal.querySelector('.event-photo-nav--prev') : null;
+        const photoNext = photoModal ? photoModal.querySelector('.event-photo-nav--next') : null;
+        const photoTiles = Array.from(document.querySelectorAll('[data-photo-open]'));
+        let photoIndex = -1;
+
+        function showPhoto(index) {
+            const button = photoTiles[index];
+            if (!photoModal || !photoImage || !photoTitle || !photoText || !photoCaption || !photoDelete || !button) {
+                return;
+            }
+            photoIndex = index;
+            const name = button.dataset.name || 'Participante';
+            const description = button.dataset.description || '';
+            const avatar = button.dataset.avatar || '';
+            photoImage.src = button.dataset.src || '';
+            photoImage.alt = 'Foto enviada por ' + name;
+            photoTitle.textContent = name;
+            photoText.textContent = description;
+            photoText.hidden = description === '';
+            if (photoAvatar && photoAvatarIcon) {
+                if (avatar !== '') {
+                    photoAvatar.src = avatar;
+                    photoAvatar.hidden = false;
+                    photoAvatarIcon.hidden = true;
+                } else {
+                    photoAvatar.removeAttribute('src');
+                    photoAvatar.hidden = true;
+                    photoAvatarIcon.hidden = false;
+                }
+            }
+            if (button.dataset.delete) {
+                photoDelete.action = button.dataset.delete;
+                photoDelete.hidden = false;
+            } else {
+                photoDelete.action = '#';
+                photoDelete.hidden = true;
+            }
+            photoCaption.hidden = description === '' && photoDelete.hidden;
+            if (photoPrev) {
+                photoPrev.hidden = index <= 0;
+            }
+            if (photoNext) {
+                photoNext.hidden = index >= photoTiles.length - 1;
+            }
+        }
+
+        function openPhoto(button) {
+            const index = photoTiles.indexOf(button);
+            if (!photoModal || index < 0) {
+                return;
+            }
+            showPhoto(index);
+            photoModal.hidden = false;
+            photoModal.setAttribute('aria-hidden', 'false');
+            document.body.classList.add('series-choice-open');
+            const close = photoModal.querySelector('.user-details-close');
+            if (close) {
+                close.focus();
+            }
+        }
+
+        function stepPhoto(step) {
+            const target = photoIndex + step;
+            if (target < 0 || target >= photoTiles.length) {
+                return;
+            }
+            showPhoto(target);
+        }
+
+        function closePhoto() {
+            if (!photoModal) {
+                return;
+            }
+            photoModal.hidden = true;
+            photoModal.setAttribute('aria-hidden', 'true');
+            if (photoImage) {
+                photoImage.removeAttribute('src');
+            }
+            document.body.classList.remove('series-choice-open');
+        }
+
+        photoTiles.forEach(function (button) {
+            button.addEventListener('click', function () {
+                openPhoto(button);
+            });
+        });
+
+        document.querySelectorAll('[data-photo-page]').forEach(function (select) {
+            select.addEventListener('change', function () {
+                if (select.value) {
+                    window.location.href = select.value;
+                }
+            });
+        });
+
+        const photoDeleteModal = document.getElementById('photo-delete-modal');
+        const photoDeleteForm = document.getElementById('photo-delete-form');
+
+        function openPhotoDelete(action) {
+            if (!photoDeleteModal || !photoDeleteForm || !action) {
+                return;
+            }
+            photoDeleteForm.action = action;
+            photoDeleteModal.hidden = false;
+            photoDeleteModal.setAttribute('aria-hidden', 'false');
+            document.body.classList.add('series-choice-open');
+            const cancel = photoDeleteModal.querySelector('.button-secondary');
+            if (cancel) {
+                cancel.focus();
+            }
+        }
+
+        function closePhotoDelete() {
+            if (!photoDeleteModal) {
+                return;
+            }
+            photoDeleteModal.hidden = true;
+            photoDeleteModal.setAttribute('aria-hidden', 'true');
+            if (!photoModal || photoModal.hidden) {
+                document.body.classList.remove('series-choice-open');
+            }
+        }
+
+        document.querySelectorAll('[data-delete-photo]').forEach(function (button) {
+            button.addEventListener('click', function (event) {
+                event.preventDefault();
+                event.stopPropagation();
+                openPhotoDelete(button.dataset.deletePhoto || '');
+            });
+        });
+
+        if (photoDelete) {
+            photoDelete.addEventListener('submit', function (event) {
+                event.preventDefault();
+                openPhotoDelete(photoDelete.action || '');
+            });
+        }
+
+        if (photoDeleteModal) {
+            photoDeleteModal.addEventListener('click', function (event) {
+                if (event.target.closest('[data-close-photo-delete]')) {
+                    closePhotoDelete();
+                }
+            });
+        }
+
+        if (photoModal) {
+            photoModal.addEventListener('click', function (event) {
+                const stepButton = event.target.closest('[data-photo-step]');
+                if (stepButton) {
+                    const step = Number(stepButton.dataset.photoStep);
+                    stepPhoto(step);
+                    if (stepButton.hidden) {
+                        const other = step < 0 ? photoNext : photoPrev;
+                        const close = photoModal.querySelector('.user-details-close');
+                        if (other && !other.hidden) {
+                            other.focus();
+                        } else if (close) {
+                            close.focus();
+                        }
+                    }
+                    return;
+                }
+                if (event.target.closest('[data-close-photo]')) {
+                    closePhoto();
+                }
             });
         }
 
@@ -1441,7 +1990,28 @@ $podeEnviarComprovante = $jaInscrito
 
         document.addEventListener('keydown', function (event) {
             if (event.key === 'Escape') {
+                if (unregisterModal && !unregisterModal.hidden) {
+                    closeUnregister();
+                    return;
+                }
+                if (photoDeleteModal && !photoDeleteModal.hidden) {
+                    closePhotoDelete();
+                    return;
+                }
                 closeMatchDelete();
+                closePhoto();
+                return;
+            }
+            if (photoDeleteModal && !photoDeleteModal.hidden) {
+                return;
+            }
+            if (!photoModal || photoModal.hidden) {
+                return;
+            }
+            if (event.key === 'ArrowLeft') {
+                stepPhoto(-1);
+            } else if (event.key === 'ArrowRight') {
+                stepPhoto(1);
             }
         });
 
