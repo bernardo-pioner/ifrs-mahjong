@@ -434,6 +434,19 @@ function eventDayValue(array $dia, string $key, string $default = ''): string
         </div>
 
         <div class="event-form-actions">
+            <?php if ($isEdit): ?>
+                <label class="event-mail-toggle">
+                    <input
+                        type="checkbox"
+                        name="avisar_participantes"
+                        value="1"
+                        <?= ($old['avisar_participantes'] ?? '0') === '1' ? 'checked' : '' ?>
+                    >
+                    <span class="event-mail-switch" aria-hidden="true"></span>
+                    <span>Enviar email à todos os participantes com as alterações?</span>
+                </label>
+            <?php endif; ?>
+
             <a class="button button-secondary" href="/eventos">Cancelar</a>
 
             <button class="button button-primary" type="submit">

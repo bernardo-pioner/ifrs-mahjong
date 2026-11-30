@@ -569,7 +569,7 @@ final class GameMatch
                     pj.pontuacao, pj.colocacao,
                     u.apelido AS username, u.nome AS real_name, u.criado_em AS created_at,
                     p.apelido AS nickname, p.bio, p.mahjong_soul, p.riichi_city,
-                    p.discord, p.foto AS photo, p.nivel AS level
+                    p.tenhou, p.discord, p.foto AS photo, p.nivel AS level
              FROM partida_jogadores pj
              LEFT JOIN usuarios u ON u.id = pj.participante_id
              LEFT JOIN participantes p ON p.usuario_id = pj.participante_id
@@ -600,6 +600,7 @@ final class GameMatch
                 'bio' => trim((string) ($row['bio'] ?? '')),
                 'mahjong_soul' => trim((string) ($row['mahjong_soul'] ?? '')),
                 'riichi_city' => trim((string) ($row['riichi_city'] ?? '')),
+                'tenhou' => trim((string) ($row['tenhou'] ?? '')),
                 'discord' => trim((string) ($row['discord'] ?? '')),
                 'photo_url' => $guest ? '' : (string) (userPhotoUrl($row) ?? ''),
                 'member_since' => $guest ? '' : formatMemberSince(isset($row['created_at']) ? (string) $row['created_at'] : null),

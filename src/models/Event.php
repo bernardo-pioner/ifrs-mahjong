@@ -564,6 +564,7 @@ final class Event
                 p.bio,
                 p.mahjong_soul,
                 p.riichi_city,
+                p.tenhou,
                 p.discord,
                 p.foto AS photo,
                 p.nivel AS level,
@@ -595,6 +596,46 @@ final class Event
         ]);
 
         return $stmt->fetchAll();
+    }
+
+    /**
+     * Participantes ativos, ainda inscritos, que aceitaram e-mails da plataforma.
+     *
+     * @return list<array{email: string, nickname: string, username: string, name: string}>
+     */
+    public static function participantesParaEmail(int $eventoId): array
+    {
+        $stmt = db()->prepare(
+            "SELECT
+                u.email,
+                u.nome AS name,
+                u.apelido AS username,
+                p.apelido AS nickname
+             FROM evento_participantes ep
+             INNER JOIN usuarios u ON u.id = ep.participante_id
+             LEFT JOIN participantes p ON p.usuario_id = u.id
+             WHERE ep.evento_id = :evento_id
+               AND ep.status <> 'cancelado'
+               AND u.ativo = 1
+               AND u.emails_notificacao = 1"
+        );
+        $stmt->execute([':evento_id' => $eventoId]);
+
+        $participantes = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $email = trim((string) ($row['email'] ?? ''));
+            if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                continue;
+            }
+            $participantes[] = [
+                'email' => $email,
+                'nickname' => trim((string) ($row['nickname'] ?? '')),
+                'username' => trim((string) ($row['username'] ?? '')),
+                'name' => trim((string) ($row['name'] ?? '')),
+            ];
+        }
+
+        return $participantes;
     }
 
     public static function findPayment(int $eventoId, int $participanteId): ?array

@@ -47,6 +47,56 @@ final class EmailService
         );
     }
 
+    /**
+     * @param list<array{campo: string, antes: string, depois: string}> $changes
+     */
+    public static function sendEventChanges(
+        string $email,
+        string $name,
+        string $eventTitle,
+        string $link,
+        array $changes
+    ): bool {
+        if ($changes === []) {
+            return false;
+        }
+
+        $safeName = htmlspecialchars($name, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $safeTitle = htmlspecialchars($eventTitle, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $safeLink = htmlspecialchars($link, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+        $htmlItems = '';
+        $plainItems = '';
+        foreach ($changes as $change) {
+            $campo = htmlspecialchars((string) $change['campo'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $antesHtml = nl2br(htmlspecialchars((string) $change['antes'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'));
+            $depoisHtml = nl2br(htmlspecialchars((string) $change['depois'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'));
+            $htmlItems .= '<p style="margin:0 0 14px;line-height:1.5"><strong>' . $campo . '</strong><br>'
+                . 'Antigo: <s style="color:#667">' . $antesHtml . '</s><br>'
+                . 'Novo: ' . $depoisHtml
+                . '</p>';
+            $plainItems .= (string) $change['campo'] . "\n"
+                . 'Antigo: ' . (string) $change['antes'] . "\n"
+                . 'Novo: ' . (string) $change['depois'] . "\n\n";
+        }
+
+        $subject = 'Alterações no evento ' . $eventTitle;
+        if (mb_strlen($subject) > 140) {
+            $subject = mb_substr($subject, 0, 137) . '...';
+        }
+
+        return self::send(
+            $email,
+            $name,
+            $subject,
+            '<p>Olá, ' . $safeName . '.</p>'
+                . '<p>O evento <strong>' . $safeTitle . '</strong> foi atualizado.</p>'
+                . $htmlItems
+                . '<p><a href="' . $safeLink . '">Ver evento</a></p>',
+            "Olá, {$name}.\n\nO evento {$eventTitle} foi atualizado.\n\n{$plainItems}Ver evento: {$link}"
+        );
+    }
+
     public static function sendNotification(string $email, string $name, string $text, string $link): bool
     {
         $text = trim($text);

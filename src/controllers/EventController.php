@@ -338,11 +338,19 @@ final class EventController extends Controller
         }
 
         $salvarAtual = $escopo !== 'ativas' || !Event::isEncerrado($evento);
+        $avisar = ($old['avisar_participantes'] ?? '0') === '1';
+        $resumosAntes = [];
+        if ($avisar && $salvarAtual) {
+            $resumosAntes[(int) $evento['id']] = $this->resumoEventoSalvo($evento);
+        }
+
         $pdo->beginTransaction();
 
         try {
+            $salvos = [];
             if ($salvarAtual) {
                 $this->saveEventEdits($evento, $parsed, $parsed['dias']);
+                $salvos[] = ['evento' => $evento, 'dias' => $parsed['dias']];
             }
 
             foreach ($alvos as $alvo) {
@@ -357,7 +365,11 @@ final class EventController extends Controller
                 if ($dias === []) {
                     continue;
                 }
+                if ($avisar) {
+                    $resumosAntes[(int) $alvo['id']] = $this->resumoEventoSalvo($alvo);
+                }
                 $this->saveEventEdits($alvo, $parsed, $dias);
+                $salvos[] = ['evento' => $alvo, 'dias' => $dias];
             }
 
             $pdo->commit();
@@ -374,6 +386,13 @@ final class EventController extends Controller
             $mensagem = 'Evento atualizado. As ocorrências futuras também foram atualizadas.';
         } else {
             $mensagem = 'Evento atualizado com sucesso.';
+        }
+
+        if ($avisar) {
+            $mensagemEmail = $this->mensagemAvisoAlteracoes($salvos, $resumosAntes, $parsed);
+            if ($mensagemEmail !== '') {
+                $mensagem .= ' ' . $mensagemEmail;
+            }
         }
 
         flash('success', $mensagem);
@@ -430,6 +449,7 @@ final class EventController extends Controller
                     'bio' => trim((string) ($organizerUser['bio'] ?? '')),
                     'mahjong_soul' => trim((string) ($organizerUser['mahjong_soul'] ?? '')),
                     'riichi_city' => trim((string) ($organizerUser['riichi_city'] ?? '')),
+                    'tenhou' => trim((string) ($organizerUser['tenhou'] ?? '')),
                     'discord' => trim((string) ($organizerUser['discord'] ?? '')),
                     'photo_url' => userPhotoUrl($organizerUser),
                     'member_since' => formatMemberSince($organizerUser['created_at'] ?? null),
@@ -1036,6 +1056,249 @@ final class EventController extends Controller
         return $resultado;
     }
 
+    /**
+     * @param list<array{evento: array<string, mixed>, dias: list<array{inicio?: mixed, fim?: mixed}>}> $salvos
+     * @param array<int, array<string, string>> $resumosAntes
+     * @param array<string, mixed> $parsed
+     */
+    private function mensagemAvisoAlteracoes(array $salvos, array $resumosAntes, array $parsed): string
+    {
+        $enviados = 0;
+        $falhas = 0;
+        $destinatarios = 0;
+        $houveMudanca = false;
+
+        foreach ($salvos as $salvo) {
+            $evento = $salvo['evento'];
+            $eventoId = (int) ($evento['id'] ?? 0);
+            $antes = $resumosAntes[$eventoId] ?? null;
+            if ($eventoId <= 0 || $antes === null) {
+                continue;
+            }
+
+            $depois = $this->resumoEventoNovo($parsed, $salvo['dias']);
+            $mudancas = $this->diferencasEvento($antes, $depois);
+            if ($mudancas === []) {
+                continue;
+            }
+
+            $houveMudanca = true;
+            $link = appBaseUrl() . '/eventos/' . $eventoId;
+            foreach (Event::participantesParaEmail($eventoId) as $participante) {
+                $destinatarios++;
+                $ok = EmailService::sendEventChanges(
+                    $participante['email'],
+                    userDisplayName($participante),
+                    $depois['titulo'],
+                    $link,
+                    $mudancas
+                );
+                if ($ok) {
+                    $enviados++;
+                } else {
+                    $falhas++;
+                }
+            }
+        }
+
+        if (!$houveMudanca) {
+            return 'Não houve alteração para informar por e-mail.';
+        }
+
+        if ($destinatarios === 0) {
+            return 'Nenhum participante optou por receber e-mails da plataforma.';
+        }
+
+        if ($enviados > 0 && $falhas === 0) {
+            return $enviados === 1
+                ? 'E-mail enviado para 1 participante.'
+                : 'E-mail enviado para ' . $enviados . ' participantes.';
+        }
+
+        if ($enviados > 0) {
+            return 'E-mail enviado para ' . $enviados . ' participante(s); ' . $falhas . ' não puderam ser enviados.';
+        }
+
+        return 'Não foi possível enviar o e-mail aos participantes.';
+    }
+
+    /** @return array<string, string> */
+    private function resumoEventoSalvo(array $evento): array
+    {
+        $details = Event::typeDetails($evento);
+        $linhas = [];
+        foreach (Event::daysFor((int) $evento['id']) as $dia) {
+            $linhas[] = $this->textoIntervaloEmail(
+                (string) ($dia['data_inicio'] ?? ''),
+                (string) ($dia['data_fim'] ?? '')
+            );
+        }
+
+        return $this->montarResumoEmail(
+            (string) ($evento['titulo'] ?? ''),
+            (string) ($evento['tipo'] ?? ''),
+            (string) ($evento['modalidade'] ?? 'livre'),
+            (string) ($evento['local'] ?? ''),
+            eventDescriptionText((string) ($evento['descricao'] ?? '')),
+            $linhas,
+            isset($details['limite']) ? $details['limite'] : null,
+            (float) ($details['taxa'] ?? 0),
+            is_array($details['premiacao'] ?? null) ? $details['premiacao'] : []
+        );
+    }
+
+    /**
+     * @param list<array{inicio?: mixed, fim?: mixed}> $dias
+     * @param array<string, mixed> $parsed
+     * @return array<string, string>
+     */
+    private function resumoEventoNovo(array $parsed, array $dias): array
+    {
+        $linhas = [];
+        foreach ($dias as $dia) {
+            $inicio = $dia['inicio'] ?? null;
+            $fim = $dia['fim'] ?? null;
+            if (!$inicio instanceof DateTimeImmutable) {
+                continue;
+            }
+            $linhas[] = $this->textoIntervaloEmail(
+                $inicio->format('Y-m-d H:i:s'),
+                $fim instanceof DateTimeImmutable ? $fim->format('Y-m-d H:i:s') : ''
+            );
+        }
+
+        $limite = $parsed['limite'] ?? null;
+
+        return $this->montarResumoEmail(
+            (string) ($parsed['titulo'] ?? ''),
+            (string) ($parsed['tipo'] ?? ''),
+            (string) ($parsed['modalidade'] ?? 'livre'),
+            (string) ($parsed['local'] ?? ''),
+            eventDescriptionText((string) ($parsed['descricao'] ?? '')),
+            $linhas,
+            is_int($limite) ? $limite : null,
+            (float) ($parsed['taxa'] ?? 0),
+            is_array($parsed['premiacao'] ?? null) ? $parsed['premiacao'] : []
+        );
+    }
+
+    /**
+     * @param list<string> $dias
+     * @param list<string> $premiacao
+     * @return array<string, string>
+     */
+    private function montarResumoEmail(
+        string $titulo,
+        string $tipo,
+        string $modalidade,
+        string $local,
+        string $descricao,
+        array $dias,
+        ?int $limite,
+        float $taxa,
+        array $premiacao
+    ): array {
+        $tipos = [
+            'encontro' => 'Encontro',
+            'oficina' => 'Oficina',
+            'torneio' => 'Torneio',
+        ];
+        $colocacoes = [];
+        foreach (array_values($premiacao) as $indice => $item) {
+            $texto = trim((string) $item);
+            if ($texto === '') {
+                continue;
+            }
+            $colocacoes[] = ($indice + 1) . 'º lugar: ' . $texto;
+        }
+
+        $diasTexto = trim(implode("\n", array_filter($dias, static fn (string $linha): bool => $linha !== '')));
+
+        return [
+            'titulo' => trim($titulo) !== '' ? trim($titulo) : 'Não informado',
+            'tipo' => $tipos[$tipo] ?? ($tipo !== '' ? $tipo : 'Não informado'),
+            'modalidade' => eventModalidadeLabel($modalidade),
+            'local' => trim($local) !== '' ? trim($local) : 'Não informado',
+            'datas' => $diasTexto !== '' ? $diasTexto : 'Não informado',
+            'limite' => $limite !== null && $limite > 0 ? (string) $limite : 'Sem limite',
+            'pagamento' => $taxa > 0 ? 'R$ ' . number_format($taxa, 2, ',', '.') : 'Sem pagamento',
+            'premiacao' => $colocacoes !== [] ? implode("\n", $colocacoes) : 'Sem premiação',
+            'descricao' => trim($descricao) !== '' ? trim($descricao) : 'Não informado',
+        ];
+    }
+
+    /**
+     * @param array<string, string> $antes
+     * @param array<string, string> $depois
+     * @return list<array{campo: string, antes: string, depois: string}>
+     */
+    private function diferencasEvento(array $antes, array $depois): array
+    {
+        $campos = [
+            'titulo' => 'Nome',
+            'tipo' => 'Tipo',
+            'modalidade' => 'Modalidade',
+            'local' => 'Local',
+            'datas' => 'Datas',
+            'limite' => 'Limite de participantes',
+            'pagamento' => 'Pagamento',
+            'premiacao' => 'Premiação',
+            'descricao' => 'Descrição',
+        ];
+
+        $mudancas = [];
+        foreach ($campos as $chave => $rotulo) {
+            $valorAntes = $antes[$chave] ?? 'Não informado';
+            $valorDepois = $depois[$chave] ?? 'Não informado';
+            if ($valorAntes === $valorDepois) {
+                continue;
+            }
+            $mudancas[] = [
+                'campo' => $rotulo,
+                'antes' => $valorAntes,
+                'depois' => $valorDepois,
+            ];
+        }
+
+        return $mudancas;
+    }
+
+    private function textoIntervaloEmail(string $inicio, string $fim): string
+    {
+        $inicio = trim($inicio);
+        if ($inicio === '') {
+            return '';
+        }
+
+        try {
+            $ini = new DateTimeImmutable($inicio);
+        } catch (Exception) {
+            return $inicio;
+        }
+
+        $texto = $ini->format('d/m/Y · H:i');
+        $fim = trim($fim);
+        if ($fim === '') {
+            return $texto;
+        }
+
+        try {
+            $end = new DateTimeImmutable($fim);
+        } catch (Exception) {
+            return $texto;
+        }
+
+        if ($end <= $ini) {
+            return $texto;
+        }
+
+        if ($end->format('Y-m-d') === $ini->format('Y-m-d')) {
+            return $texto . ' – ' . $end->format('H:i');
+        }
+
+        return $texto . ' – ' . $end->format('d/m/Y · H:i');
+    }
+
     /** @return list<array{data: string, inicio: string, fim: string}> */
     private function diasParaFormulario(array $evento): array
     {
@@ -1128,6 +1391,7 @@ final class EventController extends Controller
             'premiacao_qtd' => request('premiacao_qtd', '3'),
             'premiacao' => self::collectPremiacaoInput(),
             'descricao' => request('descricao'),
+            'avisar_participantes' => isset($_POST['avisar_participantes']) ? '1' : '0',
             'recorrente' => isset($_POST['recorrente']) ? '1' : '0',
             'recorrencia_dias' => request('recorrencia_dias', '7'),
             'recorrencia_ocorrencias' => request('recorrencia_ocorrencias', '4'),

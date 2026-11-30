@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS participantes (
     bio TEXT,
     mahjong_soul TEXT,
     riichi_city TEXT,
+    tenhou TEXT,
     discord TEXT,
     data_cadastro TEXT NOT NULL DEFAULT (datetime('now')),
     apelido TEXT,

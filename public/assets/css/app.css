@@ -1015,6 +1015,15 @@ body.is-guest .lede {
 
 .notice-history-board {
     margin-top: 0;
+    padding-top: 0.35rem;
+}
+
+.notice-history-board .notice-list {
+    margin-top: 0;
+}
+
+.notice-history-board .notice-item:first-child {
+    border-top: 0;
 }
 
 .notice-board-head {
@@ -2872,10 +2881,72 @@ button.btn-delete-user svg {
 .event-form-actions {
     display: flex;
     justify-content: flex-end;
+    align-items: center;
     flex-wrap: wrap;
     gap: 0.65rem;
     margin-top: 0.25rem;
     padding-top: 0.35rem;
+}
+
+.event-mail-toggle {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    margin-right: auto;
+    max-width: 28rem;
+    color: var(--ink);
+    font-size: 0.92rem;
+    font-weight: 650;
+    line-height: 1.35;
+    cursor: pointer;
+}
+
+.event-mail-toggle input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    border: 0;
+}
+
+.event-mail-switch {
+    position: relative;
+    flex: 0 0 auto;
+    width: 2.55rem;
+    height: 1.45rem;
+    border-radius: 999px;
+    background: #c5bfb4;
+    transition: background 0.15s ease;
+}
+
+.event-mail-switch::after {
+    content: "";
+    position: absolute;
+    top: 0.16rem;
+    left: 0.16rem;
+    width: 1.13rem;
+    height: 1.13rem;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+    transition: transform 0.15s ease;
+}
+
+.event-mail-toggle input:checked + .event-mail-switch {
+    background: var(--brand-m);
+}
+
+.event-mail-toggle input:checked + .event-mail-switch::after {
+    transform: translateX(1.1rem);
+}
+
+.event-mail-toggle input:focus-visible + .event-mail-switch {
+    outline: 2px solid var(--brand-m);
+    outline-offset: 2px;
 }
 
 .button-secondary {
@@ -2951,6 +3022,28 @@ button.btn-delete-user svg {
 
     .event-form-actions {
         flex-direction: column-reverse;
+        align-items: stretch;
+    }
+
+    .event-form-actions:has(.event-mail-toggle) {
+        flex-direction: column;
+    }
+
+    .event-form-actions:has(.event-mail-toggle) .event-mail-toggle {
+        order: 1;
+    }
+
+    .event-form-actions:has(.event-mail-toggle) .button-primary {
+        order: 2;
+    }
+
+    .event-form-actions:has(.event-mail-toggle) .button-secondary {
+        order: 3;
+    }
+
+    .event-mail-toggle {
+        max-width: none;
+        margin-right: 0;
     }
 
     .event-form-actions .button {

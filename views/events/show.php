@@ -137,6 +137,7 @@ $textoEsperaInscricao = static function (int $segundos): string {
                             data-bio="<?= e($organizador['bio']) ?>"
                             data-mahjong-soul="<?= e($organizador['mahjong_soul']) ?>"
                             data-riichi-city="<?= e($organizador['riichi_city']) ?>"
+                            data-tenhou="<?= e($organizador['tenhou']) ?>"
                             data-discord="<?= e($organizador['discord']) ?>"
                             data-photo="<?= e((string) ($organizador['photo_url'] ?? '')) ?>"
                             data-member-since="<?= e($organizador['member_since']) ?>"
@@ -403,6 +404,7 @@ $textoEsperaInscricao = static function (int $segundos): string {
             $bio = trim((string) ($participante['bio'] ?? ''));
             $mahjongSoul = trim((string) ($participante['mahjong_soul'] ?? ''));
             $riichiCity = trim((string) ($participante['riichi_city'] ?? ''));
+            $tenhou = trim((string) ($participante['tenhou'] ?? ''));
             $discord = trim((string) ($participante['discord'] ?? ''));
             $photoUrl = (string) ($participante['photo_url'] ?? '');
             $memberSince = (string) ($participante['member_since'] ?? '');
@@ -434,6 +436,7 @@ $textoEsperaInscricao = static function (int $segundos): string {
                             data-bio="<?= e($bio) ?>"
                             data-mahjong-soul="<?= e($mahjongSoul) ?>"
                             data-riichi-city="<?= e($riichiCity) ?>"
+                            data-tenhou="<?= e($tenhou) ?>"
                             data-discord="<?= e($discord) ?>"
                             data-photo="<?= e($photoUrl) ?>"
                             data-member-since="<?= e($memberSince) ?>"
@@ -676,6 +679,7 @@ $textoEsperaInscricao = static function (int $segundos): string {
                                                 data-bio="<?= e((string) ($jogadorPartida['bio'] ?? '')) ?>"
                                                 data-mahjong-soul="<?= e((string) ($jogadorPartida['mahjong_soul'] ?? '')) ?>"
                                                 data-riichi-city="<?= e((string) ($jogadorPartida['riichi_city'] ?? '')) ?>"
+                                                data-tenhou="<?= e((string) ($jogadorPartida['tenhou'] ?? '')) ?>"
                                                 data-discord="<?= e((string) ($jogadorPartida['discord'] ?? '')) ?>"
                                                 data-photo="<?= e((string) ($jogadorPartida['photo_url'] ?? '')) ?>"
                                                 data-member-since="<?= e((string) ($jogadorPartida['member_since'] ?? '')) ?>"
@@ -1104,6 +1108,10 @@ $textoEsperaInscricao = static function (int $segundos): string {
                     <p id="participant-bio-riichi-city"></p>
                 </div>
                 <div>
+                    <span class="profile-label">ID/Nome Tenhou</span>
+                    <p id="participant-bio-tenhou"></p>
+                </div>
+                <div>
                     <span class="profile-label">Discord</span>
                     <p id="participant-bio-discord"></p>
                 </div>
@@ -1446,6 +1454,7 @@ $textoEsperaInscricao = static function (int $segundos): string {
             fillText('participant-bio-level', trigger.dataset.level, 'Não informado');
             fillText('participant-bio-mahjong-soul', trigger.dataset.mahjongSoul, 'Não informado');
             fillText('participant-bio-riichi-city', trigger.dataset.riichiCity, 'Não informado');
+            fillText('participant-bio-tenhou', trigger.dataset.tenhou, 'Não informado');
             fillText('participant-bio-discord', trigger.dataset.discord, 'Não informado');
             fillText(
                 'participant-bio-text',

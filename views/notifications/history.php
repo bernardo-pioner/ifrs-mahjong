@@ -30,10 +30,11 @@ if (!str_starts_with($retorno, '/notificacoes')) {
     $retorno = '/notificacoes';
 }
 ?>
-<a class="page-back" href="/">← Voltar</a>
-
 <section class="page-head">
-    <h1>Histórico de notificações</h1>
+    <div class="page-title-row">
+        <a class="page-back" href="/">← Voltar</a>
+        <h1>Histórico de notificações</h1>
+    </div>
     <p class="lede">Todas as notificações, inclusive as que você já dispensou no dashboard.</p>
 </section>
 
@@ -57,8 +58,8 @@ if (!str_starts_with($retorno, '/notificacoes')) {
             <label for="estado">Situação</label>
             <select id="estado" name="estado">
                 <option value="">Todas</option>
-                <option value="ativa" <?= $estadoFiltro === 'ativa' ? 'selected' : '' ?>>Não dispensadas</option>
-                <option value="dispensada" <?= $estadoFiltro === 'dispensada' ? 'selected' : '' ?>>Dispensadas</option>
+                <option value="ativa" <?= $estadoFiltro === 'ativa' ? 'selected' : '' ?>>Não lidas</option>
+                <option value="dispensada" <?= $estadoFiltro === 'dispensada' ? 'selected' : '' ?>>Lidas</option>
             </select>
         </div>
     </form>

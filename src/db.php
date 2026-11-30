@@ -130,7 +130,7 @@ function applyCompatibleSchemaUpdates(PDO $pdo): bool
         $changed = true;
     }
 
-    foreach (['mahjong_soul', 'riichi_city', 'discord'] as $name) {
+    foreach (['mahjong_soul', 'riichi_city', 'tenhou', 'discord'] as $name) {
         if (!isset($participantes[$name])) {
             $pdo->exec('ALTER TABLE participantes ADD COLUMN ' . $name . ' TEXT');
             $participantes[$name] = true;
