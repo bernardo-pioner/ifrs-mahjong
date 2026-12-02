@@ -1,11 +1,12 @@
 <?php
 /** @var list<array{to: string, subject: string, text: string}> $devMails */
-if (empty($devMails)) {
+$devMails = $devMails ?? [];
+if ($devMails === []) {
     return;
 }
 ?>
 <div class="mail-preview">
-    <p>O envio real ainda não está configurado. Esta é a mensagem que sairia por e-mail:</p>
+    <p>MAIL_BYPASS está ligado. O e-mail não foi enviado. A mensagem ficou só nesta tela:</p>
     <?php foreach ($devMails as $mail): ?>
         <p><strong><?= e($mail['subject']) ?></strong> para <?= e($mail['to']) ?></p>
         <pre><?= preg_replace(

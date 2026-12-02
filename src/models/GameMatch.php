@@ -36,7 +36,7 @@ final class GameMatch
     public static function forEvent(int $eventoId): array
     {
         $stmt = db()->prepare(
-            'SELECT id, formato, modalidade, criada_em, registrado_por
+            'SELECT id, registrado_por
              FROM partidas
              WHERE evento_id = :evento_id
              ORDER BY id DESC'
@@ -50,8 +50,16 @@ final class GameMatch
     public static function forPlayer(int $usuarioId): array
     {
         $stmt = db()->prepare(
-            'SELECT p.id, p.formato, p.modalidade, p.criada_em, p.evento_id,
-                    e.titulo AS evento, e.tipo AS evento_tipo, pj.validacao
+            'SELECT p.id, p.formato, p.modalidade, p.foto, p.criada_em, p.evento_id, p.registrado_por,
+                    e.titulo AS evento, e.tipo AS evento_tipo, pj.validacao,
+                    EXISTS (
+                        SELECT 1
+                        FROM partida_jogadores outro
+                        WHERE outro.partida_id = p.id
+                          AND outro.participante_id IS NOT NULL
+                          AND outro.participante_id != :usuario_outros
+                          AND outro.validacao = \'pendente\'
+                    ) AS outros_pendentes
              FROM partidas p
              INNER JOIN partida_jogadores pj
                 ON pj.partida_id = p.id
@@ -59,7 +67,10 @@ final class GameMatch
              LEFT JOIN eventos e ON e.id = p.evento_id
              ORDER BY CASE WHEN pj.validacao = \'pendente\' THEN 0 ELSE 1 END, p.id DESC'
         );
-        $stmt->execute([':usuario_id' => $usuarioId]);
+        $stmt->execute([
+            ':usuario_id' => $usuarioId,
+            ':usuario_outros' => $usuarioId,
+        ]);
 
         return self::withPlayers($stmt->fetchAll());
     }
@@ -212,9 +223,11 @@ final class GameMatch
                     ':nome_convidado' => $row['nome_convidado'],
                     ':colocacao' => $ranks[$index],
                     ':pontuacao' => $row['pontuacao'],
-                    ':validacao' => $participanteId !== null ? 'pendente' : 'confirmada',
+                    ':validacao' => $participanteId !== null && (int) $participanteId !== $userId
+                        ? 'pendente'
+                        : 'confirmada',
                 ]);
-                if ($participanteId !== null) {
+                if ($participanteId !== null && (int) $participanteId !== $userId) {
                     $selecionados[] = (int) $participanteId;
                 }
             }
@@ -304,6 +317,65 @@ final class GameMatch
         }
 
         Notification::dismiss(['id' => $userId], 'validar-partida:' . $partidaId);
+
+        return true;
+    }
+
+    public static function contestParticipation(int $partidaId, int $userId, string $motivo): bool
+    {
+        $stmt = db()->prepare(
+            'SELECT p.registrado_por, p.evento_id, e.titulo AS evento, u.apelido, u.nome
+             FROM partidas p
+             INNER JOIN partida_jogadores pj
+                ON pj.partida_id = p.id
+               AND pj.participante_id = :usuario_id
+               AND pj.validacao = \'pendente\'
+             INNER JOIN usuarios u ON u.id = pj.participante_id
+             LEFT JOIN eventos e ON e.id = p.evento_id
+             WHERE p.id = :partida_id'
+        );
+        $stmt->execute([
+            ':partida_id' => $partidaId,
+            ':usuario_id' => $userId,
+        ]);
+        $row = $stmt->fetch();
+        if (!$row) {
+            return false;
+        }
+
+        $update = db()->prepare(
+            "UPDATE partida_jogadores
+             SET validacao = 'contestada',
+                 motivo_contestacao = :motivo
+             WHERE partida_id = :partida_id
+               AND participante_id = :usuario_id
+               AND validacao = 'pendente'"
+        );
+        $update->execute([
+            ':motivo' => $motivo,
+            ':partida_id' => $partidaId,
+            ':usuario_id' => $userId,
+        ]);
+        if ($update->rowCount() < 1) {
+            return false;
+        }
+
+        Notification::dismiss(['id' => $userId], 'validar-partida:' . $partidaId);
+
+        $eventoId = (int) ($row['evento_id'] ?? 0);
+        $href = $eventoId > 0 ? '/eventos/' . $eventoId . '?aba=partidas' : '/partidas';
+        Notification::notifyMatchContest(
+            (int) $row['registrado_por'],
+            $partidaId,
+            $userId,
+            userDisplayName([
+                'username' => (string) ($row['apelido'] ?? ''),
+                'name' => (string) ($row['nome'] ?? ''),
+            ]),
+            (string) ($row['evento'] ?? ''),
+            $motivo,
+            $href
+        );
 
         return true;
     }

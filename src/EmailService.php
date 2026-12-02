@@ -120,6 +120,22 @@ final class EmailService
 
     private static function send(string $email, string $name, string $subject, string $html, string $plain): bool
     {
+        if (mailBypass()) {
+            try {
+                Mailer::capture($email, $subject, $plain);
+            } catch (Throwable $exception) {
+                error_log('MAIL_BYPASS: ' . $exception->getMessage());
+            }
+            rememberBypassedMail($email, $subject, $plain);
+
+            return true;
+        }
+
+        $mailerAutoload = ROOT_PATH . '/views/auth/email/vendor/autoload.php';
+        if (!class_exists(PHPMailer::class) && is_file($mailerAutoload)) {
+            require $mailerAutoload;
+        }
+
         if (!class_exists(PHPMailer::class)) {
             error_log('Falha no envio de e-mail: PHPMailer não está instalado.');
 

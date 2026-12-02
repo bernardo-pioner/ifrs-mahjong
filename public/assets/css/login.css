@@ -83,3 +83,24 @@ body.is-guest .auth-card .button:hover {
 body.is-guest .auth-card .auth-switch a {
     color: var(--login-link);
 }
+
+body.is-guest .mail-preview {
+    margin: 0 0 1rem;
+    padding: 0.75rem 0.85rem;
+    border: 1px dashed #c9b27a;
+    border-radius: 0.55rem;
+    background: #fffaf0;
+    color: var(--login-texto);
+    font-size: 0.92rem;
+}
+
+body.is-guest .mail-preview pre {
+    margin: 0.35rem 0 0.75rem;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-family: inherit;
+}
+
+body.is-guest .mail-preview a {
+    color: var(--login-link);
+}

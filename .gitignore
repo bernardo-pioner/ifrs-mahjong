@@ -13,6 +13,9 @@
 !/public/uploads/comprovantes/.gitkeep
 !/public/uploads/comprovantes/.htaccess
 
+# Cópias locais de e-mail quando MAIL_BYPASS está ligado
+/data/emails/
+
 # SQLite local
 /data/*.sqlite
 /data/*.sqlite-journal

@@ -81,7 +81,11 @@ function eventDayValue(array $dia, string $key, string $default = ''): string
             >
         </div>
 
-        <fieldset class="form-field">
+        <?php if ($isEdit): ?>
+            <input type="hidden" name="tipo" value="<?= e($tipoAtual) ?>">
+        <?php endif; ?>
+
+        <fieldset class="form-field<?= $isEdit ? ' is-locked' : '' ?>">
             <legend>Tipo de evento</legend>
 
             <div class="event-type-options">
@@ -100,6 +104,7 @@ function eventDayValue(array $dia, string $key, string $default = ''): string
                             name="tipo"
                             value="<?= e($valor) ?>"
                             <?= $tipoAtual === $valor ? 'checked' : '' ?>
+                            <?= $isEdit ? 'disabled' : '' ?>
                         >
                         <span class="event-type-option-content">
                             <span class="event-type-symbol" aria-hidden="true"><?= e($icone) ?></span>
@@ -150,6 +155,7 @@ function eventDayValue(array $dia, string $key, string $default = ''): string
                                 id="dia_inicio_<?= (int) $indice ?>"
                                 name="dias[<?= (int) $indice ?>][inicio]"
                                 type="time"
+                                step="60"
                                 required
                                 value="<?= eventDayValue($dia, 'inicio', '14:00') ?>"
                             >
@@ -160,6 +166,7 @@ function eventDayValue(array $dia, string $key, string $default = ''): string
                                 id="dia_fim_<?= (int) $indice ?>"
                                 name="dias[<?= (int) $indice ?>][fim]"
                                 type="time"
+                                step="60"
                                 value="<?= eventDayValue($dia, 'fim') ?>"
                             >
                         </div>
@@ -190,11 +197,11 @@ function eventDayValue(array $dia, string $key, string $default = ''): string
                         </div>
                         <div class="event-datetime-field">
                             <label>Hora de início</label>
-                            <input type="time" data-day-part="inicio" value="14:00" required>
+                            <input type="time" data-day-part="inicio" value="14:00" step="60" required>
                         </div>
                         <div class="event-datetime-field">
                             <label>Hora de fim <span class="event-optional">(opcional)</span></label>
-                            <input type="time" data-day-part="fim">
+                            <input type="time" data-day-part="fim" step="60">
                         </div>
                     </div>
                     <button type="button" class="event-match-delete event-day-remove" aria-label="Remover dia">
@@ -633,7 +640,7 @@ function eventDayValue(array $dia, string $key, string $default = ''): string
 
             const linhas = listaDias.querySelectorAll('[data-day-row]');
             linhas.forEach(function (linha, indice) {
-                linha.querySelectorAll('[data-day-part], input[name^="dias["]').forEach(function (campo) {
+                linha.querySelectorAll('[data-day-part], [name^="dias["]').forEach(function (campo) {
                     const parte = campo.getAttribute('data-day-part')
                         || (campo.name.match(/\[(data|inicio|fim)\]$/) || [])[1];
                     if (!parte) {
@@ -673,7 +680,64 @@ function eventDayValue(array $dia, string $key, string $default = ''): string
                     campoData.removeAttribute('min');
                 }
                 minimo = campoData.value ? somarUmDia(campoData.value) : minimo;
+                ajustarHoraFim(linha);
             });
+        }
+
+        function campoDoDia(linha, parte) {
+            return linha.querySelector('[name$="[' + parte + ']"]');
+        }
+
+        function minutoSeguinte(hora) {
+            const partes = /^(\d{2}):(\d{2})$/.exec(hora);
+            if (!partes) {
+                return '';
+            }
+
+            let horas = Number(partes[1]);
+            let minutos = Number(partes[2]) + 1;
+            if (minutos >= 60) {
+                minutos = 0;
+                horas += 1;
+            }
+            if (horas >= 24) {
+                return '';
+            }
+
+            return String(horas).padStart(2, '0') + ':' + String(minutos).padStart(2, '0');
+        }
+
+        function ajustarHoraFim(linha) {
+            const inicio = campoDoDia(linha, 'inicio');
+            const fim = campoDoDia(linha, 'fim');
+            if (!inicio || !fim) {
+                return;
+            }
+
+            const minimo = minutoSeguinte(inicio.value);
+            if (!minimo) {
+                fim.value = '';
+                fim.disabled = inicio.value !== '';
+                fim.removeAttribute('min');
+                return;
+            }
+
+            fim.disabled = false;
+            fim.min = minimo;
+            if (fim.value && fim.value < minimo) {
+                fim.value = '';
+            }
+        }
+
+        function abrirCalendario(campo) {
+            if (!campo || typeof campo.showPicker !== 'function') {
+                return;
+            }
+            try {
+                campo.showPicker();
+            } catch (erro) {
+                // O calendário nativo já está aberto.
+            }
         }
 
         function somarUmDia(valor) {
@@ -725,13 +789,42 @@ function eventDayValue(array $dia, string $key, string $default = ''): string
                 listaDias.appendChild(modeloDia.content.cloneNode(true));
                 atualizarDias();
             });
+            listaDias.addEventListener('input', function (event) {
+                const campo = event.target;
+                if (!campo || !campo.matches || !campo.matches('input[name$="[inicio]"]')) {
+                    return;
+                }
+                const linha = campo.closest('[data-day-row]');
+                if (linha) {
+                    ajustarHoraFim(linha);
+                }
+            });
             listaDias.addEventListener('change', function (event) {
                 const campo = event.target;
-                if (campo && campo.matches && campo.matches('input[type="date"]')) {
+                if (!campo || !campo.matches) {
+                    return;
+                }
+                if (campo.matches('input[type="date"]')) {
                     atualizarDias();
+                }
+                if (campo.matches('input[name$="[inicio]"], input[name$="[fim]"]')) {
+                    const linha = campo.closest('[data-day-row]');
+                    if (linha) {
+                        ajustarHoraFim(linha);
+                    }
+                }
+            });
+            listaDias.addEventListener('pointerdown', function (event) {
+                const campoData = event.target.closest('input[type="date"], input[type="time"]');
+                if (campoData) {
+                    abrirCalendario(campoData);
                 }
             });
             listaDias.addEventListener('click', function (event) {
+                const campoData = event.target.closest('input[type="date"], input[type="time"]');
+                if (campoData) {
+                    abrirCalendario(campoData);
+                }
                 const remover = event.target.closest('.event-day-remove');
                 if (!remover) {
                     return;

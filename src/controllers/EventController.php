@@ -307,6 +307,7 @@ final class EventController extends Controller
         }
 
         $old = $this->collectFormInput();
+        $old['tipo'] = (string) $evento['tipo'];
         [$errors, $parsed] = $this->validateEventForm($old, false, true);
 
         if ($errors !== []) {

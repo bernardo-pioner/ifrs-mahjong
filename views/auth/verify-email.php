@@ -20,6 +20,8 @@ $resendWait = (int) ($resendWait ?? 0);
         <div class="flash flash-error" role="alert"><?= e($error) ?></div>
     <?php endif; ?>
 
+    <?php require ROOT_PATH . '/views/partials/dev-mail.php'; ?>
+
     <form method="post" action="/cadastro/confirmacao" class="form">
         <?= csrfField() ?>
         <button

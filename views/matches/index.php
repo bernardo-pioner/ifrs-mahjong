@@ -1,12 +1,127 @@
 <?php
 /** @var list<array<string, mixed>> $matches */
 $detalhes = [];
+$pendentes = [];
+$aguardandoOutros = [];
+$confirmadas = [];
+$usuarioAtual = (int) ($user['id'] ?? 0);
+foreach ($matches as $match) {
+    $criou = (int) ($match['registrado_por'] ?? 0) === $usuarioAtual;
+    $outrosPendentes = (int) ($match['outros_pendentes'] ?? 0) === 1;
+    if (($match['validacao'] ?? '') === 'pendente') {
+        $pendentes[] = $match;
+    } elseif ($criou && $outrosPendentes) {
+        $aguardandoOutros[] = $match;
+    } else {
+        $confirmadas[] = $match;
+    }
+}
+
+$renderPartida = static function (array $match) use (&$detalhes): void {
+    $formato = (string) ($match['formato'] ?? '');
+    $modalidade = $formato !== ''
+        ? eventModalidadeLabel($formato)
+        : (string) ($match['modalidade'] ?? '');
+    $quando = '—';
+    if (!empty($match['criada_em'])) {
+        try {
+            $quando = (new DateTimeImmutable((string) $match['criada_em']))->format('d/m/Y · H:i');
+        } catch (Exception) {
+            $quando = (string) $match['criada_em'];
+        }
+    }
+    $jogadoresMesa = $match['jogadores'];
+    usort(
+        $jogadoresMesa,
+        static function (array $a, array $b): int {
+            $colocacaoA = $a['colocacao'] ?? PHP_INT_MAX;
+            $colocacaoB = $b['colocacao'] ?? PHP_INT_MAX;
+
+            return ((int) $colocacaoA) <=> ((int) $colocacaoB);
+        }
+    );
+    $nomes = [];
+    foreach ($jogadoresMesa as $jogador) {
+        $nomes[] = (string) $jogador['nome'];
+    }
+    $pendente = ($match['validacao'] ?? '') === 'pendente';
+    $nomeEvento = (string) ($match['evento'] ?? '—');
+    $matchId = (int) $match['id'];
+    $jogadoresDetalhe = [];
+    foreach ($match['jogadores'] as $jogador) {
+        $jogadoresDetalhe[] = [
+            'nome' => (string) $jogador['nome'],
+            'pontuacao' => formatarPontuacao($jogador['pontuacao']),
+            'colocacao' => $jogador['colocacao'] === null
+                ? '—'
+                : (string) $jogador['colocacao'] . 'º',
+        ];
+    }
+    $fotoPartida = trim((string) ($match['foto'] ?? ''));
+    if (
+        $fotoPartida === ''
+        || str_contains($fotoPartida, '..')
+        || !str_starts_with($fotoPartida, '/uploads/eventos/')
+    ) {
+        $fotoPartida = '';
+    }
+    $detalhes[(string) $matchId] = [
+        'modalidade' => $modalidade,
+        'quando' => $quando,
+        'foto' => $fotoPartida,
+        'jogadores' => $jogadoresDetalhe,
+    ];
+    ?>
+    <tr>
+        <td>
+            <button
+                type="button"
+                class="match-date"
+                data-match-id="<?= $matchId ?>"
+                aria-label="Ver partida de <?= e($quando) ?>"
+            ><?= e($quando) ?></button>
+        </td>
+        <td class="match-event">
+            <?php if (!empty($match['evento_id'])): ?>
+                <a class="match-event-name" href="/eventos/<?= (int) $match['evento_id'] ?>" title="<?= e($nomeEvento) ?>"><?= e($nomeEvento) ?></a>
+            <?php else: ?>
+                <span class="match-event-name" title="<?= e($nomeEvento) ?>"><?= e($nomeEvento) ?></span>
+            <?php endif; ?>
+        </td>
+        <td><?= e($modalidade) ?></td>
+        <td><?= e(implode(' · ', $nomes)) ?></td>
+        <td>
+            <?php if ($pendente): ?>
+                <span class="status is-pending">Pendente</span>
+            <?php elseif (($match['validacao'] ?? '') === 'contestada'): ?>
+                <span class="status is-off">Não aprovada</span>
+            <?php else: ?>
+                <span class="status is-on">Confirmada</span>
+            <?php endif; ?>
+        </td>
+        <td class="actions-column">
+            <button
+                type="button"
+                class="user-actions-trigger"
+                aria-haspopup="menu"
+                aria-expanded="false"
+                aria-label="Ações da partida de <?= e($quando) ?>"
+                data-match-id="<?= $matchId ?>"
+                data-pending="<?= $pendente ? '1' : '0' ?>"
+            >
+                <span class="user-actions-dots" aria-hidden="true"></span>
+            </button>
+        </td>
+    </tr>
+    <?php
+};
 ?>
 
+<div class="matches-page">
 <section class="page-head">
     <h1>Partidas</h1>
     <p class="lede">
-        Partidas em que você foi incluído. As que ainda precisam da sua confirmação aparecem primeiro.
+        Partidas em que você foi incluído. As que ainda precisam da sua confirmação ficam separadas.
     </p>
 </section>
 
@@ -15,105 +130,81 @@ $detalhes = [];
         <p>Você ainda não está em nenhuma partida registrada.</p>
     </div>
 <?php else: ?>
-    <div class="table-wrap">
-        <table class="data-table">
-            <thead>
-                <tr>
-                    <th>Data</th>
-                    <th>Evento</th>
-                    <th>Modalidade</th>
-                    <th>Mesa</th>
-                    <th>Situação</th>
-                    <th class="actions-column"></th>
-                </tr>
-            </thead>
-            <tbody id="matches-table-body">
-                <?php foreach ($matches as $match): ?>
-                    <?php
-                    $formato = (string) ($match['formato'] ?? '');
-                    $modalidade = $formato !== ''
-                        ? eventModalidadeLabel($formato)
-                        : (string) ($match['modalidade'] ?? '');
-                    $quando = '—';
-                    if (!empty($match['criada_em'])) {
-                        try {
-                            $quando = (new DateTimeImmutable((string) $match['criada_em']))->format('d/m/Y · H:i');
-                        } catch (Exception) {
-                            $quando = (string) $match['criada_em'];
-                        }
-                    }
-                    $jogadoresMesa = $match['jogadores'];
-                    usort(
-                        $jogadoresMesa,
-                        static function (array $a, array $b): int {
-                            $colocacaoA = $a['colocacao'] ?? PHP_INT_MAX;
-                            $colocacaoB = $b['colocacao'] ?? PHP_INT_MAX;
+    <div id="matches-list">
+        <?php if ($pendentes !== []): ?>
+            <section class="event-pending-group matches-pending" aria-labelledby="matches-pending-title">
+                <h2 id="matches-pending-title">Aguardando confirmação</h2>
+                <div class="table-wrap">
+                    <table class="data-table matches-table">
+                        <thead>
+                            <tr>
+                                <th>Data</th>
+                                <th>Evento</th>
+                                <th>Modalidade</th>
+                                <th>Mesa</th>
+                                <th>Situação</th>
+                                <th class="actions-column"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="matches-pending-body">
+                            <?php foreach ($pendentes as $match): ?>
+                                <?php $renderPartida($match); ?>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        <?php endif; ?>
 
-                            return ((int) $colocacaoA) <=> ((int) $colocacaoB);
-                        }
-                    );
-                    $nomes = [];
-                    foreach ($jogadoresMesa as $jogador) {
-                        $nomes[] = (string) $jogador['nome'];
-                    }
-                    $pendente = ($match['validacao'] ?? '') === 'pendente';
-                    $matchId = (int) $match['id'];
-                    $jogadoresDetalhe = [];
-                    foreach ($match['jogadores'] as $jogador) {
-                        $jogadoresDetalhe[] = [
-                            'nome' => (string) $jogador['nome'],
-                            'photo' => (string) ($jogador['photo_url'] ?? ''),
-                            'convidado' => !empty($jogador['convidado']),
-                            'pontuacao' => formatarPontuacao($jogador['pontuacao']),
-                            'colocacao' => $jogador['colocacao'] === null
-                                ? '—'
-                                : (string) $jogador['colocacao'] . 'º',
-                        ];
-                    }
-                    $detalhes[(string) $matchId] = [
-                        'evento' => (string) ($match['evento'] ?? 'Mesa avulsa'),
-                        'modalidade' => $modalidade,
-                        'quando' => $quando,
-                        'jogadores' => $jogadoresDetalhe,
-                    ];
-                    ?>
-                    <tr>
-                        <td><?= e($quando) ?></td>
-                        <td>
-                            <?php if (!empty($match['evento_id'])): ?>
-                                <a href="/eventos/<?= (int) $match['evento_id'] ?>"><?= e((string) ($match['evento'] ?? 'Evento')) ?></a>
-                            <?php else: ?>
-                                <?= e((string) ($match['evento'] ?? '—')) ?>
-                            <?php endif; ?>
-                        </td>
-                        <td><?= e($modalidade) ?></td>
-                        <td><?= e(implode(' · ', $nomes)) ?></td>
-                        <td>
-                            <?php if ($pendente): ?>
-                                <span class="status is-pending">Pendente</span>
-                            <?php else: ?>
-                                <span class="status is-on">Confirmada</span>
-                            <?php endif; ?>
-                        </td>
-                        <td class="actions-column">
-                            <button
-                                type="button"
-                                class="user-actions-trigger"
-                                aria-haspopup="menu"
-                                aria-expanded="false"
-                                aria-label="Ações da partida de <?= e($quando) ?>"
-                                data-match-id="<?= $matchId ?>"
-                                data-pending="<?= $pendente ? '1' : '0' ?>"
-                            >
-                                <span class="user-actions-dots" aria-hidden="true"></span>
-                            </button>
-                        </td>
-                    </tr>
-                <?php endforeach; ?>
-            </tbody>
-        </table>
+        <?php if ($aguardandoOutros !== []): ?>
+            <section class="event-pending-group matches-pending matches-waiting" aria-labelledby="matches-waiting-title">
+                <h2 id="matches-waiting-title">Aguardando aprovação de outros jogadores</h2>
+                <div class="table-wrap">
+                    <table class="data-table matches-table">
+                        <thead>
+                            <tr>
+                                <th>Data</th>
+                                <th>Evento</th>
+                                <th>Modalidade</th>
+                                <th>Mesa</th>
+                                <th>Situação</th>
+                                <th class="actions-column"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="matches-waiting-body">
+                            <?php foreach ($aguardandoOutros as $match): ?>
+                                <?php $renderPartida($match); ?>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        <?php endif; ?>
+
+        <?php if ($confirmadas !== []): ?>
+            <div class="table-wrap">
+                <table class="data-table matches-table">
+                    <thead>
+                        <tr>
+                            <th>Data</th>
+                            <th>Evento</th>
+                            <th>Modalidade</th>
+                            <th>Mesa</th>
+                            <th>Situação</th>
+                            <th class="actions-column"></th>
+                        </tr>
+                    </thead>
+                    <tbody id="matches-table-body">
+                        <?php foreach ($confirmadas as $match): ?>
+                            <?php $renderPartida($match); ?>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif; ?>
     </div>
 
+    <?php if ($confirmadas !== []): ?>
     <div class="user-list-footer">
         <select id="matches-page-size" class="users-page-size" aria-label="Partidas por página">
             <option value="10" selected>Partidas por página 10</option>
@@ -122,6 +213,7 @@ $detalhes = [];
         </select>
         <nav class="notice-pager" id="matches-pager" aria-label="Paginação de partidas" hidden></nav>
     </div>
+    <?php endif; ?>
 
     <div
         id="match-actions-menu"
@@ -142,9 +234,49 @@ $detalhes = [];
             <input type="hidden" name="pagina" value="1">
             <input type="hidden" name="por_pagina" value="10">
             <button type="submit" class="user-actions-item" role="menuitem">
-                Validar participação
+                Confirmar participação
             </button>
         </form>
+        <button type="button" class="user-actions-item" role="menuitem" data-action="contest" hidden>
+            Não aprovar participação
+        </button>
+    </div>
+
+    <div
+        id="match-contest-modal"
+        class="series-choice-modal"
+        hidden
+        aria-hidden="true"
+    >
+        <div class="series-choice-backdrop" data-close-contest></div>
+        <div
+            class="series-choice-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="match-contest-title"
+        >
+            <button type="button" class="user-details-close" data-close-contest aria-label="Fechar">×</button>
+            <h2 id="match-contest-title">Não aprovar participação</h2>
+            <p>Explique o motivo. Ele será enviado a quem registrou a partida.</p>
+            <form method="post" action="/partidas/0/contestar" id="match-contest-form" class="match-contest-form">
+                <?= csrfField() ?>
+                <input type="hidden" name="pagina" value="1">
+                <input type="hidden" name="por_pagina" value="10">
+                <label class="form-field" for="match-contest-reason">
+                    Motivo
+                    <textarea
+                        id="match-contest-reason"
+                        name="motivo"
+                        maxlength="500"
+                        required
+                    ></textarea>
+                </label>
+                <div class="series-choice-actions">
+                    <button type="button" class="button button-secondary" data-close-contest>Cancelar</button>
+                    <button type="submit" class="button button-primary">Não aprovar participação</button>
+                </div>
+            </form>
+        </div>
     </div>
 
     <div
@@ -170,14 +302,13 @@ $detalhes = [];
             </button>
             <div class="user-details-heading">
                 <h2 id="match-details-title">Partida</h2>
-                <p id="match-details-event" class="lede"></p>
             </div>
             <div class="event-details">
                 <div class="event-detail">
-                    <span><strong>Modalidade:</strong> <span id="match-details-format"></span></span>
+                    <span><strong>Data da partida:</strong> <span id="match-details-when"></span></span>
                 </div>
                 <div class="event-detail">
-                    <span><strong>Registrada em:</strong> <span id="match-details-when"></span></span>
+                    <span><strong>Modalidade:</strong> <span id="match-details-format"></span></span>
                 </div>
             </div>
             <div class="table-wrap match-scoreboard">
@@ -192,29 +323,35 @@ $detalhes = [];
                     <tbody id="match-details-players"></tbody>
                 </table>
             </div>
+            <img id="match-details-photo" class="match-details-photo" alt="Foto da partida" hidden>
         </div>
     </div>
 
     <script>
         document.addEventListener('DOMContentLoaded', function () {
+            const list = document.getElementById('matches-list');
             const tableBody = document.getElementById('matches-table-body');
             const pageSizeSelect = document.getElementById('matches-page-size');
             const matchesPager = document.getElementById('matches-pager');
             const actionsMenu = document.getElementById('match-actions-menu');
             const validateForm = document.getElementById('match-validate-form');
+            const contestButton = actionsMenu.querySelector('[data-action="contest"]');
+            const contestModal = document.getElementById('match-contest-modal');
+            const contestForm = document.getElementById('match-contest-form');
+            const contestReason = document.getElementById('match-contest-reason');
             const detailsModal = document.getElementById('match-details-modal');
             const details = <?= json_encode($detalhes, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>;
-            if (!tableBody || !pageSizeSelect || !matchesPager || !actionsMenu || !validateForm || !detailsModal) {
+            if (!list || !actionsMenu || !validateForm || !contestButton || !contestModal || !contestForm || !contestReason || !detailsModal) {
                 return;
             }
 
-            const matchRows = Array.from(tableBody.querySelectorAll('tr'));
+            const matchRows = tableBody ? Array.from(tableBody.querySelectorAll('tr')) : [];
             const listParams = new URLSearchParams(window.location.search);
             let activeTrigger = null;
             let currentPage = 1;
 
             const savedSize = listParams.get('por_pagina');
-            if (savedSize === '10' || savedSize === '20' || savedSize === '50') {
+            if (pageSizeSelect && (savedSize === '10' || savedSize === '20' || savedSize === '50')) {
                 pageSizeSelect.value = savedSize;
             }
             const savedPage = Number(listParams.get('pagina'));
@@ -223,6 +360,9 @@ $detalhes = [];
             }
 
             function pageSize() {
+                if (!pageSizeSelect) {
+                    return 10;
+                }
                 const value = Number(pageSizeSelect.value);
                 return value === 20 || value === 50 ? value : 10;
             }
@@ -277,6 +417,9 @@ $detalhes = [];
             }
 
             function showMatches(resetPage) {
+                if (!pageSizeSelect || !matchesPager) {
+                    return;
+                }
                 if (resetPage) {
                     currentPage = 1;
                 }
@@ -312,6 +455,7 @@ $detalhes = [];
 
                 validateForm.action = '/partidas/' + encodeURIComponent(matchId) + '/validar';
                 validateForm.hidden = !pending;
+                contestButton.hidden = !pending;
 
                 const rect = trigger.getBoundingClientRect();
                 actionsMenu.hidden = false;
@@ -342,55 +486,20 @@ $detalhes = [];
                 trigger.setAttribute('aria-expanded', 'true');
             }
 
-            function playerCell(jogador) {
-                const cell = document.createElement('span');
-                cell.className = 'match-player';
-
-                const avatar = document.createElement('span');
-                avatar.className = 'user-table-avatar';
-                avatar.setAttribute('aria-hidden', 'true');
-                if (jogador.photo) {
-                    const image = document.createElement('img');
-                    image.src = jogador.photo;
-                    image.alt = '';
-                    avatar.appendChild(image);
-                } else {
-                    const icon = document.createElement('span');
-                    icon.className = 'icon icon-user';
-                    avatar.appendChild(icon);
-                }
-                cell.appendChild(avatar);
-
-                const name = document.createElement('span');
-                name.className = 'match-player-label';
-                name.textContent = jogador.nome || 'Participante';
-                cell.appendChild(name);
-
-                if (jogador.convidado) {
-                    const guest = document.createElement('span');
-                    guest.className = 'event-participant-status is-suplente';
-                    guest.textContent = 'Convidado';
-                    cell.appendChild(guest);
-                }
-
-                return cell;
-            }
-
             function openDetails(trigger) {
                 const match = details[trigger.dataset.matchId || ''];
                 if (!match) {
                     return;
                 }
 
-                const eventName = document.getElementById('match-details-event');
                 const format = document.getElementById('match-details-format');
                 const when = document.getElementById('match-details-when');
                 const players = document.getElementById('match-details-players');
-                if (!eventName || !format || !when || !players) {
+                const photo = document.getElementById('match-details-photo');
+                if (!format || !when || !players || !photo) {
                     return;
                 }
 
-                eventName.textContent = match.evento || 'Mesa avulsa';
                 format.textContent = match.modalidade || '—';
                 when.textContent = match.quando || '—';
                 players.replaceChildren();
@@ -399,12 +508,19 @@ $detalhes = [];
                     const nameCell = document.createElement('td');
                     const scoreCell = document.createElement('td');
                     const placeCell = document.createElement('td');
-                    nameCell.appendChild(playerCell(jogador));
+                    nameCell.textContent = jogador.nome || 'Participante';
                     scoreCell.textContent = jogador.pontuacao === '' || jogador.pontuacao == null ? '—' : String(jogador.pontuacao);
                     placeCell.textContent = jogador.colocacao || '—';
                     row.append(placeCell, nameCell, scoreCell);
                     players.appendChild(row);
                 });
+                if (match.foto) {
+                    photo.src = match.foto;
+                    photo.hidden = false;
+                } else {
+                    photo.removeAttribute('src');
+                    photo.hidden = true;
+                }
 
                 closeActionsMenu();
                 document.body.appendChild(detailsModal);
@@ -413,13 +529,41 @@ $detalhes = [];
                 document.body.classList.add('match-details-open');
             }
 
+            function openContest(trigger) {
+                const matchId = trigger.dataset.matchId || '';
+                contestForm.action = '/partidas/' + encodeURIComponent(matchId) + '/contestar';
+                contestForm.querySelector('[name="pagina"]').value = String(currentPage);
+                contestForm.querySelector('[name="por_pagina"]').value = String(pageSize());
+                contestReason.value = '';
+                closeActionsMenu();
+                document.body.appendChild(contestModal);
+                contestModal.hidden = false;
+                contestModal.setAttribute('aria-hidden', 'false');
+                document.body.classList.add('series-choice-open');
+                contestReason.focus();
+            }
+
+            function closeContest() {
+                contestModal.hidden = true;
+                contestModal.setAttribute('aria-hidden', 'true');
+                if (detailsModal.hidden) {
+                    document.body.classList.remove('series-choice-open');
+                }
+            }
+
             function closeDetails() {
                 detailsModal.hidden = true;
                 detailsModal.setAttribute('aria-hidden', 'true');
                 document.body.classList.remove('match-details-open');
             }
 
-            tableBody.addEventListener('click', function (event) {
+            list.addEventListener('click', function (event) {
+                const dateButton = event.target.closest('.match-date');
+                if (dateButton) {
+                    openDetails(dateButton);
+                    return;
+                }
+
                 const trigger = event.target.closest('.user-actions-trigger');
                 if (!trigger) {
                     return;
@@ -435,6 +579,11 @@ $detalhes = [];
             });
 
             actionsMenu.addEventListener('click', function (event) {
+                const contest = event.target.closest('[data-action="contest"]');
+                if (contest && activeTrigger) {
+                    openContest(activeTrigger);
+                    return;
+                }
                 const viewButton = event.target.closest('[data-action="details"]');
                 if (!viewButton || !activeTrigger) {
                     return;
@@ -458,8 +607,18 @@ $detalhes = [];
                 }
             });
 
+            contestModal.addEventListener('click', function (event) {
+                if (event.target.closest('[data-close-contest]')) {
+                    closeContest();
+                }
+            });
+
             document.addEventListener('keydown', function (event) {
                 if (event.key !== 'Escape') {
+                    return;
+                }
+                if (!contestModal.hidden) {
+                    closeContest();
                     return;
                 }
                 if (!detailsModal.hidden) {
@@ -472,10 +631,12 @@ $detalhes = [];
             window.addEventListener('resize', closeActionsMenu);
             window.addEventListener('scroll', closeActionsMenu, true);
 
-            pageSizeSelect.addEventListener('change', function () {
-                closeActionsMenu();
-                showMatches(true);
-            });
+            if (pageSizeSelect) {
+                pageSizeSelect.addEventListener('change', function () {
+                    closeActionsMenu();
+                    showMatches(true);
+                });
+            }
             validateForm.addEventListener('submit', function () {
                 validateForm.querySelector('[name="pagina"]').value = String(currentPage);
                 validateForm.querySelector('[name="por_pagina"]').value = String(pageSize());
@@ -484,3 +645,4 @@ $detalhes = [];
         });
     </script>
 <?php endif; ?>
+</div>

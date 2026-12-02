@@ -32,6 +32,8 @@ $passwordConfirmError = $passwordConfirmError ?? '';
         <div class="flash flash-error" role="alert"><?= e($error) ?></div>
     <?php endif; ?>
 
+    <?php require ROOT_PATH . '/views/partials/dev-mail.php'; ?>
+
     <?php if ($step === 'email'): ?>
         <form method="post" action="/esqueci-senha" class="form" novalidate>
             <?= csrfField() ?>

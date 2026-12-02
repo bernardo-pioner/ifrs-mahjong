@@ -622,16 +622,7 @@ $textoEsperaInscricao = static function (int $segundos): string {
                     <p class="event-participants-empty">Nenhuma partida registrada neste evento.</p>
                 <?php else: ?>
                         <?php foreach ($partidas as $partida): ?>
-                            <?php
-                            $formatoPartida = (string) ($partida['formato'] ?? '');
-                            $rotuloPartida = $formatoPartida !== ''
-                                ? eventModalidadeLabel($formatoPartida)
-                                : (string) ($partida['modalidade'] ?? '');
-                            $quandoPartida = $formatarData(
-                                isset($partida['criada_em']) ? (string) $partida['criada_em'] : null
-                            );
-                            $partidaPropria = (int) ($partida['registrado_por'] ?? 0) === $userId;
-                            ?>
+                            <?php $partidaPropria = (int) ($partida['registrado_por'] ?? 0) === $userId; ?>
                             <article class="event-match-card<?= $partidaPropria ? ' is-owned' : '' ?>">
                                 <?php if ($partidaPropria): ?>
                                     <button
@@ -650,51 +641,15 @@ $textoEsperaInscricao = static function (int $segundos): string {
                                         </svg>
                                     </button>
                                 <?php endif; ?>
-                                <header class="event-match-head">
-                                    <span><?= e($rotuloPartida) ?></span>
-                                    <time datetime="<?= e((string) ($partida['criada_em'] ?? '')) ?>"><?= e($quandoPartida) ?></time>
-                                </header>
                                 <div class="event-match-table">
                                     <?php foreach ($partida['jogadores'] as $jogadorPartida): ?>
                                         <?php $jogadorAtual = (int) ($jogadorPartida['usuario_id'] ?? 0) === $userId; ?>
                                         <span class="event-match-place">
                                             <?= $jogadorPartida['colocacao'] === null ? '—' : e((string) $jogadorPartida['colocacao']) . '°' ?>
                                         </span>
-                                        <?php if (!empty($jogadorPartida['convidado'])): ?>
-                                            <span class="event-match-name">
-                                                <span class="user-table-avatar" aria-hidden="true">
-                                                    <span class="icon icon-user"></span>
-                                                </span>
-                                                <?= e((string) $jogadorPartida['nome']) ?>
-                                                <span class="event-participant-status is-suplente">Convidado</span>
-                                            </span>
-                                        <?php else: ?>
-                                            <button
-                                                type="button"
-                                                class="event-match-name event-participant-name<?= $jogadorAtual ? ' is-self' : '' ?>"
-                                                data-open-bio
-                                                data-nickname="<?= e((string) ($jogadorPartida['nickname'] ?? '')) ?>"
-                                                data-username="<?= e((string) ($jogadorPartida['username'] ?? '')) ?>"
-                                                data-real-name="<?= e((string) ($jogadorPartida['real_name'] ?? '')) ?>"
-                                                data-bio="<?= e((string) ($jogadorPartida['bio'] ?? '')) ?>"
-                                                data-mahjong-soul="<?= e((string) ($jogadorPartida['mahjong_soul'] ?? '')) ?>"
-                                                data-riichi-city="<?= e((string) ($jogadorPartida['riichi_city'] ?? '')) ?>"
-                                                data-tenhou="<?= e((string) ($jogadorPartida['tenhou'] ?? '')) ?>"
-                                                data-discord="<?= e((string) ($jogadorPartida['discord'] ?? '')) ?>"
-                                                data-photo="<?= e((string) ($jogadorPartida['photo_url'] ?? '')) ?>"
-                                                data-member-since="<?= e((string) ($jogadorPartida['member_since'] ?? '')) ?>"
-                                                data-level="<?= e((string) ($jogadorPartida['level_label'] ?? '')) ?>"
-                                            >
-                                                <span class="user-table-avatar" aria-hidden="true">
-                                                    <?php if (!empty($jogadorPartida['photo_url'])): ?>
-                                                        <img src="<?= e((string) $jogadorPartida['photo_url']) ?>" alt="">
-                                                    <?php else: ?>
-                                                        <span class="icon icon-user"></span>
-                                                    <?php endif; ?>
-                                                </span>
-                                                <?= e((string) $jogadorPartida['nome']) ?>
-                                            </button>
-                                        <?php endif; ?>
+                                        <span class="event-match-name<?= $jogadorAtual ? ' is-self' : '' ?>">
+                                            <?= e((string) $jogadorPartida['nome']) ?>
+                                        </span>
                                         <span class="event-match-score">
                                             <?= e(formatarPontuacao($jogadorPartida['pontuacao'])) ?>
                                         </span>

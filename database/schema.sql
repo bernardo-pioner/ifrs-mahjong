@@ -207,7 +207,8 @@ CREATE TABLE IF NOT EXISTS partida_jogadores (
     colocacao INTEGER,
     pontuacao INTEGER,
     validacao TEXT NOT NULL DEFAULT 'confirmada'
-        CHECK (validacao IN ('pendente', 'confirmada')),
+        CHECK (validacao IN ('pendente', 'confirmada', 'contestada')),
+    motivo_contestacao TEXT,
     FOREIGN KEY (partida_id) REFERENCES partidas(id) ON DELETE CASCADE,
     FOREIGN KEY (participante_id) REFERENCES participantes(usuario_id),
     CHECK (

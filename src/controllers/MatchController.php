@@ -233,6 +233,35 @@ final class MatchController extends Controller
         $this->redirectToMatches();
     }
 
+    public function contest(string $id): void
+    {
+        verifyCsrf();
+        $user = $this->requireAuth();
+        if (!ctype_digit($id) || (int) $id <= 0) {
+            flash('error', 'Partida não encontrada.');
+            $this->redirectToMatches();
+        }
+
+        $motivo = trim((string) preg_replace('/\s+/u', ' ', request('motivo')));
+        if ($motivo === '') {
+            flash('error', 'Informe o motivo da contestação.');
+            $this->redirectToMatches();
+        }
+        if (mb_strlen($motivo) > 500) {
+            flash('error', 'O motivo deve ter no máximo 500 caracteres.');
+            $this->redirectToMatches();
+        }
+
+        $contestada = GameMatch::contestParticipation((int) $id, (int) $user['id'], $motivo);
+        if ($contestada) {
+            flash('success', 'Participação contestada. Quem registrou a partida foi avisado.');
+        } else {
+            flash('error', 'Não foi possível contestar esta participação.');
+        }
+
+        $this->redirectToMatches();
+    }
+
     private function redirectToMatches(): void
     {
         $params = [];
