@@ -1178,9 +1178,46 @@ final class Event
         }
     }
 
+    public static function participantHasMatches(int $eventoId, int $participanteId): bool
+    {
+        if ($eventoId <= 0 || $participanteId <= 0) {
+            return false;
+        }
+
+        $stmt = db()->prepare(
+            'SELECT 1
+             FROM partidas p
+             LEFT JOIN partida_jogadores pj
+                ON pj.partida_id = p.id
+               AND pj.participante_id = :participante_id
+             LEFT JOIN partidas_casuais pc
+                ON pc.partida_id = p.id
+             LEFT JOIN partidas_competitivas pcomp
+                ON pcomp.partida_id = p.id
+             WHERE (
+                 p.evento_id = :evento_id
+                 OR pc.encontro_id = :evento_id
+                 OR pcomp.torneio_id = :evento_id
+             )
+               AND (pj.participante_id IS NOT NULL OR p.registrado_por = :participante_id)
+             LIMIT 1'
+        );
+        $stmt->execute([
+            ':evento_id' => $eventoId,
+            ':participante_id' => $participanteId,
+        ]);
+
+        return $stmt->fetchColumn() !== false;
+    }
+
     public static function canUnregister(array $evento, ?array $participation): bool
     {
         if ($participation === null || ($participation['status'] ?? '') === 'cancelado') {
+            return false;
+        }
+
+        $participanteId = (int) ($participation['participante_id'] ?? 0);
+        if ($participanteId > 0 && self::participantHasMatches((int) ($evento['id'] ?? 0), $participanteId)) {
             return false;
         }
 
@@ -1204,6 +1241,10 @@ final class Event
         $participation = self::findParticipation((int) $evento['id'], $participanteId);
         if ($participation === null || ($participation['status'] ?? '') === 'cancelado') {
             return ['ok' => false, 'error' => 'Você não está inscrito neste evento.'];
+        }
+
+        if (self::participantHasMatches((int) $evento['id'], $participanteId)) {
+            return ['ok' => false, 'error' => 'Não é possível cancelar a inscrição porque existem partidas associadas a você neste evento.'];
         }
 
         $tipo = (string) ($evento['tipo'] ?? '');

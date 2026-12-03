@@ -288,7 +288,8 @@ final class GameMatch
 
     public static function confirmParticipation(int $partidaId, int $userId): bool
     {
-        $stmt = db()->prepare(
+        $pdo = db();
+        $stmt = $pdo->prepare(
             "UPDATE partida_jogadores
              SET validacao = 'confirmada'
              WHERE partida_id = :partida_id
@@ -301,6 +302,50 @@ final class GameMatch
         ]);
         if ($stmt->rowCount() < 1) {
             return false;
+        }
+
+        $eventoStmt = $pdo->prepare('SELECT evento_id FROM partidas WHERE id = :id');
+        $eventoStmt->execute([':id' => $partidaId]);
+        $eventoId = (int) ($eventoStmt->fetchColumn() ?: 0);
+
+        if ($eventoId > 0) {
+            $evento = Event::findById($eventoId);
+            $participacao = Event::findParticipation($eventoId, $userId);
+            if ($evento !== null && ($participacao === null || ($participacao['status'] ?? '') === 'cancelado')) {
+                $details = Event::typeDetails($evento);
+                $taxa = (float) ($details['taxa'] ?? 0);
+                $precisaPagamento = in_array((string) ($evento['tipo'] ?? ''), ['torneio', 'oficina'], true)
+                    && $taxa > 0;
+                $statusInscricao = $precisaPagamento ? 'pendente' : 'aprovado';
+
+                $inscrever = $pdo->prepare(
+                    "INSERT INTO evento_participantes (evento_id, participante_id, status, suplente)
+                     VALUES (:evento_id, :participante_id, :status, 0)
+                     ON CONFLICT(evento_id, participante_id) DO UPDATE
+                     SET status = :status, suplente = 0, inscrito_em = datetime('now')"
+                );
+                $inscrever->execute([
+                    ':evento_id' => $eventoId,
+                    ':participante_id' => $userId,
+                    ':status' => $statusInscricao,
+                ]);
+
+                if ($precisaPagamento && Event::findPayment($eventoId, $userId) === null) {
+                    $pagamento = $pdo->prepare(
+                        "INSERT INTO pagamentos (evento_id, participante_id, valor, status, comprovante)
+                         VALUES (:evento_id, :participante_id, :valor, 'pendente', NULL)"
+                    );
+                    $pagamento->execute([
+                        ':evento_id' => $eventoId,
+                        ':participante_id' => $userId,
+                        ':valor' => $taxa,
+                    ]);
+                }
+
+                if ($statusInscricao === 'pendente') {
+                    Notification::publishAdmins();
+                }
+            }
         }
 
         Notification::dismiss(['id' => $userId], 'validar-partida:' . $partidaId);
