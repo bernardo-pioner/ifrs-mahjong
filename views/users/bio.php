@@ -5,6 +5,7 @@
 /** @var string $bio */
 /** @var string $mahjongSoul */
 /** @var string $riichiCity */
+/** @var string $tenhou */
 /** @var string $discord */
 /** @var bool $notifyEmails */
 /** @var string $memberSince */
@@ -113,6 +114,16 @@ $photoUrl = userPhotoUrl($user);
                 type="text"
                 name="riichi_city"
                 value="<?= e($riichiCity) ?>"
+                maxlength="40"
+                autocomplete="off"
+            >
+        </label>
+        <label>
+            ID/Nome Tenhou
+            <input
+                type="text"
+                name="tenhou"
+                value="<?= e($tenhou) ?>"
                 maxlength="40"
                 autocomplete="off"
             >

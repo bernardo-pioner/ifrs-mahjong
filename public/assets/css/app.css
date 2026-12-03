@@ -1015,6 +1015,15 @@ body.is-guest .lede {
 
 .notice-history-board {
     margin-top: 0;
+    padding-top: 0.35rem;
+}
+
+.notice-history-board .notice-list {
+    margin-top: 0;
+}
+
+.notice-history-board .notice-item:first-child {
+    border-top: 0;
 }
 
 .notice-board-head {
@@ -1218,6 +1227,54 @@ body.is-guest .lede {
 
 .data-table tbody tr:hover td {
     background: rgba(47, 143, 115, 0.05);
+}
+
+.matches-table {
+    table-layout: fixed;
+}
+
+.matches-table th:nth-child(1),
+.matches-table td:nth-child(1) {
+    width: 11.75rem;
+    white-space: nowrap;
+}
+
+.match-date {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--brand-m);
+    font: inherit;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+}
+
+.match-date:hover,
+.match-date:focus-visible {
+    color: var(--brand-m);
+}
+
+.matches-table th:nth-child(2),
+.matches-table td:nth-child(2) {
+    width: 26%;
+}
+
+.matches-table th:nth-child(5),
+.matches-table td:nth-child(5) {
+    width: 7.25rem;
+}
+
+.match-event {
+    overflow: hidden;
+}
+
+.match-event-name {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .match-scoreboard {
@@ -1976,11 +2033,28 @@ body.image-crop-open {
 
 .match-details-dialog .user-details-heading .lede {
     margin: 0.2rem 0 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .match-details-dialog .match-scoreboard {
     width: 100%;
     margin-top: 0.35rem;
+}
+
+.match-details-photo {
+    display: block;
+    width: 100%;
+    max-height: 18rem;
+    margin-top: 0.85rem;
+    object-fit: cover;
+    border-radius: 0.55rem;
+    background: #efeae1;
+}
+
+.match-details-photo[hidden] {
+    display: none;
 }
 
 .series-choice-modal {
@@ -2035,6 +2109,12 @@ body.image-crop-open {
     flex-wrap: wrap;
     gap: 0.65rem;
     margin-top: 1.25rem;
+}
+
+.match-contest-form {
+    display: grid;
+    gap: 0.9rem;
+    margin-top: 0.9rem;
 }
 
 .series-choice-actions.is-stacked {
@@ -2723,7 +2803,8 @@ button.btn-delete-user svg {
 }
 
 .event-datetime-field input[type="date"],
-.event-datetime-field input[type="time"] {
+.event-datetime-field input[type="time"],
+.event-datetime-field select {
     width: 100%;
     min-width: 0;
     min-height: 2.65rem;
@@ -2736,10 +2817,79 @@ button.btn-delete-user svg {
     box-sizing: border-box;
 }
 
-.event-datetime-field input:focus {
+.event-datetime-field input:focus,
+.event-datetime-field select:focus {
     outline: none;
     border-color: var(--brand-m);
     box-shadow: 0 0 0 3px rgba(47, 143, 115, 0.14);
+}
+
+.event-datetime-field input[type="date"] {
+    position: relative;
+    cursor: pointer;
+    padding-right: 2.3rem;
+    background-color: #fff;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231c2430' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='5' width='17' height='15.5' rx='2'/%3E%3Cpath d='M3.5 10h17M8 3.5v3M16 3.5v3'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.7rem center;
+    background-size: 1.05rem;
+}
+
+.event-datetime-field input[type="date"]::-webkit-datetime-edit,
+.event-datetime-field input[type="date"]::-webkit-datetime-edit-fields-wrapper,
+.event-datetime-field input[type="date"]::-webkit-datetime-edit-text,
+.event-datetime-field input[type="date"]::-webkit-datetime-edit-month-field,
+.event-datetime-field input[type="date"]::-webkit-datetime-edit-day-field,
+.event-datetime-field input[type="date"]::-webkit-datetime-edit-year-field {
+    pointer-events: none;
+}
+
+.event-datetime-field input[type="date"]::-webkit-calendar-picker-indicator {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    cursor: pointer;
+    opacity: 0;
+}
+
+.event-datetime-field input[type="time"] {
+    position: relative;
+    cursor: pointer;
+    padding-right: 2.3rem;
+    background-color: #fff;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231c2430' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8.2'/%3E%3Cpath d='M12 8v4.2l2.6 1.6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.7rem center;
+    background-size: 1.05rem;
+}
+
+.event-datetime-field input[type="time"]::-webkit-datetime-edit,
+.event-datetime-field input[type="time"]::-webkit-datetime-edit-fields-wrapper,
+.event-datetime-field input[type="time"]::-webkit-datetime-edit-hour-field,
+.event-datetime-field input[type="time"]::-webkit-datetime-edit-minute-field,
+.event-datetime-field input[type="time"]::-webkit-datetime-edit-ampm-field,
+.event-datetime-field input[type="time"]::-webkit-datetime-edit-text {
+    pointer-events: none;
+}
+
+.event-datetime-field input[type="time"]::-webkit-calendar-picker-indicator {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    cursor: pointer;
+    opacity: 0;
+}
+
+.event-datetime-field input[type="time"]:disabled {
+    cursor: not-allowed;
+    color: #8a8478;
+    background-color: #f3f1eb;
 }
 
 #campo-recorrencia input[type="number"] {
@@ -2804,6 +2954,26 @@ button.btn-delete-user svg {
 .event-type-option input:focus-visible + .event-type-option-content {
     outline: 2px solid rgba(47, 143, 115, 0.35);
     outline-offset: 2px;
+}
+
+fieldset.is-locked .event-type-option {
+    cursor: not-allowed;
+}
+
+fieldset.is-locked .event-type-option-content {
+    color: #8a8478;
+    background: #f3f1eb;
+    border-color: #e4e0d6;
+}
+
+fieldset.is-locked .event-type-option input:checked + .event-type-option-content {
+    color: #8a8478;
+    background: #eceae3;
+    border-color: #d5d0c4;
+}
+
+fieldset.is-locked .event-type-symbol {
+    color: #8a8478;
 }
 
 .event-form-divider {
@@ -2872,10 +3042,72 @@ button.btn-delete-user svg {
 .event-form-actions {
     display: flex;
     justify-content: flex-end;
+    align-items: center;
     flex-wrap: wrap;
     gap: 0.65rem;
     margin-top: 0.25rem;
     padding-top: 0.35rem;
+}
+
+.event-mail-toggle {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    margin-right: auto;
+    max-width: 28rem;
+    color: var(--ink);
+    font-size: 0.92rem;
+    font-weight: 650;
+    line-height: 1.35;
+    cursor: pointer;
+}
+
+.event-mail-toggle input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    border: 0;
+}
+
+.event-mail-switch {
+    position: relative;
+    flex: 0 0 auto;
+    width: 2.55rem;
+    height: 1.45rem;
+    border-radius: 999px;
+    background: #c5bfb4;
+    transition: background 0.15s ease;
+}
+
+.event-mail-switch::after {
+    content: "";
+    position: absolute;
+    top: 0.16rem;
+    left: 0.16rem;
+    width: 1.13rem;
+    height: 1.13rem;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+    transition: transform 0.15s ease;
+}
+
+.event-mail-toggle input:checked + .event-mail-switch {
+    background: var(--brand-m);
+}
+
+.event-mail-toggle input:checked + .event-mail-switch::after {
+    transform: translateX(1.1rem);
+}
+
+.event-mail-toggle input:focus-visible + .event-mail-switch {
+    outline: 2px solid var(--brand-m);
+    outline-offset: 2px;
 }
 
 .button-secondary {
@@ -2951,6 +3183,28 @@ button.btn-delete-user svg {
 
     .event-form-actions {
         flex-direction: column-reverse;
+        align-items: stretch;
+    }
+
+    .event-form-actions:has(.event-mail-toggle) {
+        flex-direction: column;
+    }
+
+    .event-form-actions:has(.event-mail-toggle) .event-mail-toggle {
+        order: 1;
+    }
+
+    .event-form-actions:has(.event-mail-toggle) .button-primary {
+        order: 2;
+    }
+
+    .event-form-actions:has(.event-mail-toggle) .button-secondary {
+        order: 3;
+    }
+
+    .event-mail-toggle {
+        max-width: none;
+        margin-right: 0;
     }
 
     .event-form-actions .button {
@@ -3680,28 +3934,11 @@ button.btn-delete-user svg {
     outline: none;
 }
 
-.event-match-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 1rem;
-    color: var(--ink);
-    font-weight: 650;
-}
-
-.event-match-head time {
-    color: var(--ink-soft);
-    font-size: 0.85rem;
-    font-weight: 500;
-    white-space: nowrap;
-}
-
 .event-match-table {
     display: grid;
     grid-template-columns: 2.4rem minmax(0, 1fr) auto;
     gap: 0.35rem 0.85rem;
     align-items: center;
-    margin-top: 0.75rem;
 }
 
 .event-match-place {
@@ -3768,11 +4005,48 @@ button.event-match-name {
     background: #fffaf0;
 }
 
+.event-pending-group h2,
 .event-pending-group h3 {
     margin: 0;
     font-size: 0.95rem;
     font-weight: 650;
     color: #8a5a00;
+}
+
+.matches-page .page-head {
+    text-align: left;
+}
+
+.matches-page .lede {
+    margin-left: 0;
+    margin-right: 0;
+}
+
+.matches-page .table-wrap,
+.matches-page .matches-pending,
+.matches-page .empty {
+    max-width: none;
+    width: 100%;
+}
+
+.matches-pending {
+    max-width: 920px;
+    margin: 0 auto 1rem;
+}
+
+.matches-pending .table-wrap {
+    max-width: none;
+    margin: 0;
+    box-shadow: none;
+}
+
+.matches-waiting {
+    border-color: #d7c8ea;
+    background: #f7f2fb;
+}
+
+.matches-waiting h2 {
+    color: #6d4b92;
 }
 
 .event-pending-group[hidden] {

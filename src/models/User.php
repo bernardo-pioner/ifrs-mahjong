@@ -18,6 +18,7 @@ final class User
                     p.bio,
                     p.mahjong_soul,
                     p.riichi_city,
+                    p.tenhou,
                     p.discord,
                     p.foto AS photo,
                     CASE a.cargo WHEN \'administrador\' THEN \'admin\' WHEN \'moderador\' THEN \'moderator\' ELSE \'member\' END AS role
@@ -48,6 +49,7 @@ final class User
                     p.bio,
                     p.mahjong_soul,
                     p.riichi_city,
+                    p.tenhou,
                     p.discord,
                     p.foto AS photo,
                     p.nivel AS level,
@@ -75,6 +77,7 @@ final class User
                     p.bio,
                     p.mahjong_soul,
                     p.riichi_city,
+                    p.tenhou,
                     p.discord,
                     p.foto AS photo,
                     p.nivel AS level,
@@ -353,6 +356,7 @@ final class User
         ?int $userId = null,
         string $mahjongSoul = '',
         string $riichiCity = '',
+        string $tenhou = '',
         string $discord = ''
     ): array {
         $errors = [];
@@ -361,6 +365,7 @@ final class User
         $bio = trim($bio);
         $mahjongSoul = trim($mahjongSoul);
         $riichiCity = trim($riichiCity);
+        $tenhou = trim($tenhou);
         $discord = trim($discord);
 
         if (!preg_match('/^[a-zA-Z0-9]{3,12}$/', $nickname)) {
@@ -385,6 +390,7 @@ final class User
             [
                 'ID/Nome Mahjong Soul' => $mahjongSoul,
                 'ID/Nome Riichi City' => $riichiCity,
+                'ID/Nome Tenhou' => $tenhou,
                 'Discord' => $discord,
             ] as $label => $value
         ) {
@@ -407,6 +413,7 @@ final class User
         ?string $photo,
         string $mahjongSoul,
         string $riichiCity,
+        string $tenhou,
         string $discord,
         bool $notifyEmails
     ): array {
@@ -415,8 +422,9 @@ final class User
         $bio = trim($bio);
         $mahjongSoul = trim($mahjongSoul);
         $riichiCity = trim($riichiCity);
+        $tenhou = trim($tenhou);
         $discord = trim($discord);
-        $errors = self::bioErrors($nickname, $realName, $bio, $id, $mahjongSoul, $riichiCity, $discord);
+        $errors = self::bioErrors($nickname, $realName, $bio, $id, $mahjongSoul, $riichiCity, $tenhou, $discord);
 
         if ($errors !== []) {
             return $errors;
@@ -442,13 +450,14 @@ final class User
             ]);
 
             $memberStmt = $pdo->prepare(
-                'INSERT INTO participantes (usuario_id, apelido, bio, foto, mahjong_soul, riichi_city, discord)
-                 VALUES (:id, :apelido, :bio, :foto, :mahjong_soul, :riichi_city, :discord)
+                'INSERT INTO participantes (usuario_id, apelido, bio, foto, mahjong_soul, riichi_city, tenhou, discord)
+                 VALUES (:id, :apelido, :bio, :foto, :mahjong_soul, :riichi_city, :tenhou, :discord)
                  ON CONFLICT(usuario_id) DO UPDATE SET
                     apelido = excluded.apelido,
                     bio = excluded.bio,
                     mahjong_soul = excluded.mahjong_soul,
                     riichi_city = excluded.riichi_city,
+                    tenhou = excluded.tenhou,
                     discord = excluded.discord,
                     foto = CASE
                         WHEN excluded.foto IS NOT NULL THEN excluded.foto
@@ -462,6 +471,7 @@ final class User
                 'foto' => $photo,
                 'mahjong_soul' => $mahjongSoul === '' ? null : $mahjongSoul,
                 'riichi_city' => $riichiCity === '' ? null : $riichiCity,
+                'tenhou' => $tenhou === '' ? null : $tenhou,
                 'discord' => $discord === '' ? null : $discord,
             ]);
 

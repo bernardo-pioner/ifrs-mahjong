@@ -61,6 +61,7 @@ final class UserController extends Controller
             'bio' => (string) ($user['bio'] ?? ''),
             'mahjongSoul' => (string) ($user['mahjong_soul'] ?? ''),
             'riichiCity' => (string) ($user['riichi_city'] ?? ''),
+            'tenhou' => (string) ($user['tenhou'] ?? ''),
             'discord' => (string) ($user['discord'] ?? ''),
             'notifyEmails' => (int) ($user['notify_emails'] ?? 1) === 1,
             'memberSince' => formatMemberSince($user['created_at'] ?? null),
@@ -368,6 +369,7 @@ final class UserController extends Controller
         $bio = request('bio');
         $mahjongSoul = request('mahjong_soul');
         $riichiCity = request('riichi_city');
+        $tenhou = request('tenhou');
         $discord = request('discord');
         $notifyEmails = isset($_POST['emails_notificacao']);
         $errors = User::bioErrors(
@@ -377,6 +379,7 @@ final class UserController extends Controller
             (int) $user['id'],
             $mahjongSoul,
             $riichiCity,
+            $tenhou,
             $discord
         );
         $photo = null;
@@ -399,6 +402,7 @@ final class UserController extends Controller
                 $photo,
                 $mahjongSoul,
                 $riichiCity,
+                $tenhou,
                 $discord,
                 $notifyEmails
             );
@@ -414,6 +418,7 @@ final class UserController extends Controller
                 'bio' => $bio,
                 'mahjongSoul' => $mahjongSoul,
                 'riichiCity' => $riichiCity,
+                'tenhou' => $tenhou,
                 'discord' => $discord,
                 'notifyEmails' => $notifyEmails,
                 'memberSince' => formatMemberSince($user['created_at'] ?? null),

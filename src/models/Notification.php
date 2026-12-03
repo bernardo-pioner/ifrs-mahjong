@@ -368,7 +368,7 @@ final class Notification
              INNER JOIN partida_jogadores pj
                 ON pj.partida_id = p.id
                AND pj.participante_id = :usuario_id
-               AND pj.validacao <> 'pendente'
+               AND pj.validacao = 'confirmada'
              LEFT JOIN eventos e ON e.id = p.evento_id
              WHERE NOT EXISTS (
                  SELECT 1
@@ -495,6 +495,53 @@ final class Notification
         ];
         foreach ($userIds as $userId) {
             self::deliver($userId, $item);
+        }
+    }
+
+    public static function notifyMatchContest(
+        int $criadorId,
+        int $partidaId,
+        int $contestanteId,
+        string $contestante,
+        string $evento,
+        string $motivo,
+        string $href
+    ): void {
+        if ($criadorId <= 0 || $partidaId <= 0 || $contestanteId <= 0) {
+            return;
+        }
+
+        $contestante = trim($contestante);
+        if ($contestante === '') {
+            $contestante = 'Um participante';
+        }
+        $evento = trim($evento);
+        $motivo = trim($motivo);
+        $onde = $evento !== '' ? ' na partida em "' . $evento . '"' : ' em uma partida';
+        if (!preg_match('/[.!?]$/u', $motivo)) {
+            $motivo .= '.';
+        }
+        if (!str_starts_with($href, '/')) {
+            $href = '/partidas';
+        }
+        $item = [
+            'chave' => 'contestar-partida:' . $partidaId . ':' . $contestanteId,
+            'tipo' => 'partida',
+            'text' => $contestante . ' não aprovou a participação' . $onde . '. Motivo: ' . $motivo,
+            'href' => $href,
+            'at' => date('Y-m-d H:i:s'),
+        ];
+        self::deliver($criadorId, $item);
+        if (self::email($criadorId, $item)) {
+            $stmt = db()->prepare(
+                'UPDATE notificacoes
+                 SET email_enviado = 1
+                 WHERE usuario_id = :usuario_id AND chave = :chave'
+            );
+            $stmt->execute([
+                ':usuario_id' => $criadorId,
+                ':chave' => $item['chave'],
+            ]);
         }
     }
 

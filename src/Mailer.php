@@ -16,6 +16,11 @@ final class Mailer
         return self::driver() === 'log';
     }
 
+    public static function capture(string $to, string $subject, string $text): void
+    {
+        self::sendLog($to, $subject, $text, self::html($text));
+    }
+
     /** @return list<array{to: string, subject: string, text: string}> */
     public static function devMessages(): array
     {
@@ -66,6 +71,10 @@ final class Mailer
 
     private static function driver(): string
     {
+        if (mailBypass()) {
+            return 'log';
+        }
+
         $mail = config('mail');
         $driver = is_array($mail) ? (string) ($mail['driver'] ?? 'log') : 'log';
 

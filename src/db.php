@@ -130,7 +130,7 @@ function applyCompatibleSchemaUpdates(PDO $pdo): bool
         $changed = true;
     }
 
-    foreach (['mahjong_soul', 'riichi_city', 'discord'] as $name) {
+    foreach (['mahjong_soul', 'riichi_city', 'tenhou', 'discord'] as $name) {
         if (!isset($participantes[$name])) {
             $pdo->exec('ALTER TABLE participantes ADD COLUMN ' . $name . ' TEXT');
             $participantes[$name] = true;
@@ -505,6 +505,15 @@ function atualizarPartidasEvento(PDO $pdo): bool
              CHECK (validacao IN ('pendente', 'confirmada'))"
         );
         $changed = true;
+        $jogadores = tableColumns($pdo, 'partida_jogadores') ?? [];
+    }
+
+    if (validacaoPartidaSemContestacao($pdo)) {
+        atualizarContestacaoPartida($pdo);
+        $changed = true;
+    } elseif (!isset($jogadores['motivo_contestacao'])) {
+        $pdo->exec('ALTER TABLE partida_jogadores ADD COLUMN motivo_contestacao TEXT');
+        $changed = true;
     }
 
     $pdo->exec(
@@ -515,7 +524,99 @@ function atualizarPartidasEvento(PDO $pdo): bool
          ON partida_jogadores(participante_id)'
     );
 
+    $pdo->exec(
+        "UPDATE partida_jogadores
+         SET validacao = 'confirmada'
+         WHERE validacao = 'pendente'
+           AND EXISTS (
+               SELECT 1
+               FROM partidas p
+               WHERE p.id = partida_jogadores.partida_id
+                 AND p.registrado_por = partida_jogadores.participante_id
+           )"
+    );
+    $pdo->exec(
+        "UPDATE notificacoes
+         SET dispensada_em = datetime('now')
+         WHERE dispensada_em IS NULL
+           AND EXISTS (
+               SELECT 1
+               FROM partidas p
+               INNER JOIN partida_jogadores pj ON pj.partida_id = p.id
+               WHERE notificacoes.chave = 'validar-partida:' || p.id
+                 AND notificacoes.usuario_id = p.registrado_por
+                 AND pj.participante_id = p.registrado_por
+                 AND pj.validacao = 'confirmada'
+           )"
+    );
+
     return $changed;
+}
+
+function validacaoPartidaSemContestacao(PDO $pdo): bool
+{
+    $sql = $pdo->query(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'partida_jogadores'"
+    )->fetchColumn();
+
+    return !is_string($sql) || !str_contains($sql, "'contestada'");
+}
+
+function atualizarContestacaoPartida(PDO $pdo): void
+{
+    $colunas = tableColumns($pdo, 'partida_jogadores') ?? [];
+    $motivo = isset($colunas['motivo_contestacao']) ? 'motivo_contestacao' : 'NULL';
+    $validacao = isset($colunas['validacao']) ? 'validacao' : "'confirmada'";
+
+    $pdo->exec('PRAGMA foreign_keys = OFF');
+    $pdo->beginTransaction();
+
+    try {
+        $pdo->exec(
+            'CREATE TABLE partida_jogadores_nova (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                partida_id INTEGER NOT NULL,
+                participante_id INTEGER,
+                nome_convidado TEXT,
+                colocacao INTEGER,
+                pontuacao INTEGER,
+                validacao TEXT NOT NULL DEFAULT \'confirmada\'
+                    CHECK (validacao IN (\'pendente\', \'confirmada\', \'contestada\')),
+                motivo_contestacao TEXT,
+                FOREIGN KEY (partida_id) REFERENCES partidas(id) ON DELETE CASCADE,
+                FOREIGN KEY (participante_id) REFERENCES participantes(usuario_id),
+                CHECK (
+                    (participante_id IS NOT NULL AND nome_convidado IS NULL)
+                    OR (
+                        participante_id IS NULL
+                        AND nome_convidado IS NOT NULL
+                        AND length(trim(nome_convidado)) > 0
+                    )
+                )
+            )'
+        );
+        $pdo->exec(
+            "INSERT INTO partida_jogadores_nova
+                (id, partida_id, participante_id, nome_convidado, colocacao, pontuacao, validacao, motivo_contestacao)
+             SELECT id, partida_id, participante_id, nome_convidado, colocacao, pontuacao, {$validacao}, {$motivo}
+             FROM partida_jogadores"
+        );
+        $pdo->exec('DROP TABLE partida_jogadores');
+        $pdo->exec('ALTER TABLE partida_jogadores_nova RENAME TO partida_jogadores');
+        $pdo->exec(
+            'CREATE INDEX IF NOT EXISTS idx_partida_jogadores_participante
+             ON partida_jogadores(participante_id)'
+        );
+        $pdo->commit();
+    } catch (Throwable $exception) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        $pdo->exec('PRAGMA foreign_keys = ON');
+        throw $exception;
+    }
+
+    $pdo->exec('PRAGMA foreign_keys = ON');
 }
 
 function inscricaoStatusLegado(PDO $pdo): bool

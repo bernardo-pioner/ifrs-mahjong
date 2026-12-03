@@ -454,6 +454,7 @@ final class AuthController extends Controller
             'resendWait' => $resendWait,
             'passwordError' => '',
             'passwordConfirmError' => '',
+            'devMails' => bypassedMails(),
         ];
 
         return array_merge($data, $overrides);
@@ -554,6 +555,7 @@ final class AuthController extends Controller
             'email' => (string) $pending['email'],
             'error' => '',
             'resendWait' => EmailCode::secondsUntilRetry((int) $pending['id'], 'verificar_email'),
+            'devMails' => bypassedMails(),
         ], $overrides);
     }
 }

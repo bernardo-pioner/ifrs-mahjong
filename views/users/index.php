@@ -91,6 +91,7 @@ $levelLabels = levelLabels();
                     $bio = trim((string) ($row['bio'] ?? ''));
                     $mahjongSoul = trim((string) ($row['mahjong_soul'] ?? ''));
                     $riichiCity = trim((string) ($row['riichi_city'] ?? ''));
+                    $tenhou = trim((string) ($row['tenhou'] ?? ''));
                     $discord = trim((string) ($row['discord'] ?? ''));
                     $level = (string) ($row['level'] ?? '');
                     $levelLabel = $levelLabels[$level] ?? '';
@@ -142,6 +143,7 @@ $levelLabels = levelLabels();
                                 data-bio="<?= e($bio) ?>"
                                 data-mahjong-soul="<?= e($mahjongSoul) ?>"
                                 data-riichi-city="<?= e($riichiCity) ?>"
+                                data-tenhou="<?= e($tenhou) ?>"
                                 data-discord="<?= e($discord) ?>"
                                 data-level="<?= e($levelLabel) ?>"
                                 data-member-since="<?= e($memberSince) ?>"
@@ -295,6 +297,10 @@ $levelLabels = levelLabels();
                 <div>
                     <span class="profile-label">ID/Nome Riichi City</span>
                     <p id="user-details-riichi-city"></p>
+                </div>
+                <div>
+                    <span class="profile-label">ID/Nome Tenhou</span>
+                    <p id="user-details-tenhou"></p>
                 </div>
                 <div>
                     <span class="profile-label">Discord</span>
@@ -594,6 +600,7 @@ $levelLabels = levelLabels();
                 fillText('user-details-level', trigger.dataset.level, 'Não informado');
                 fillText('user-details-mahjong-soul', trigger.dataset.mahjongSoul, 'Não informado');
                 fillText('user-details-riichi-city', trigger.dataset.riichiCity, 'Não informado');
+                fillText('user-details-tenhou', trigger.dataset.tenhou, 'Não informado');
                 fillText('user-details-discord', trigger.dataset.discord, 'Não informado');
                 fillText('user-details-bio', trigger.dataset.bio, 'Este usuário ainda não escreveu uma bio.');
 

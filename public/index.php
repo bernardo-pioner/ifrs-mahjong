@@ -57,6 +57,7 @@ $router->post('/eventos/{id}/participantes/{participanteId}/remover', [$events, 
 $router->post('/eventos/{id}/excluir', [$events, 'destroy']);
 $router->get('/partidas', [$matches, 'index']);
 $router->post('/partidas/{id}/validar', [$matches, 'validate']);
+$router->post('/partidas/{id}/contestar', [$matches, 'contest']);
 $router->get('/partidas/{id}', [$matches, 'show']);
 $router->get('/eventos/{id}/partidas/nova', [$matches, 'create']);
 $router->post('/eventos/{id}/partidas/nova', [$matches, 'store']);

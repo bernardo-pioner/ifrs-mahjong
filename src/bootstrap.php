@@ -9,12 +9,55 @@ const ROOT_PATH = __DIR__ . '/..';
 $autoload = ROOT_PATH . '/vendor/autoload.php';
 if (is_file($autoload)) {
     require $autoload;
-    if (class_exists(Dotenv\Dotenv::class)) {
-        Dotenv\Dotenv::createUnsafeImmutable(ROOT_PATH)->safeLoad();
-    }
+}
+if (class_exists(Dotenv\Dotenv::class)) {
+    Dotenv\Dotenv::createUnsafeImmutable(ROOT_PATH)->safeLoad();
+} else {
+    loadProjectEnv(ROOT_PATH . '/.env');
 }
 
 $config = require ROOT_PATH . '/config.php';
+
+function loadProjectEnv(string $path): void
+{
+    if (!is_file($path)) {
+        return;
+    }
+
+    $lines = file($path, FILE_IGNORE_NEW_LINES);
+    if ($lines === false) {
+        return;
+    }
+
+    foreach ($lines as $line) {
+        $line = trim($line);
+        if ($line === '' || str_starts_with($line, '#')) {
+            continue;
+        }
+
+        $separator = strpos($line, '=');
+        if ($separator === false) {
+            continue;
+        }
+
+        $name = trim(substr($line, 0, $separator));
+        if ($name === '' || getenv($name) !== false) {
+            continue;
+        }
+
+        $value = trim(substr($line, $separator + 1));
+        $quoted = strlen($value) >= 2
+            && (($value[0] === '"' && str_ends_with($value, '"'))
+                || ($value[0] === "'" && str_ends_with($value, "'")));
+        if ($quoted) {
+            $value = substr($value, 1, -1);
+        }
+
+        putenv($name . '=' . $value);
+        $_ENV[$name] = $value;
+        $_SERVER[$name] = $value;
+    }
+}
 
 function config(?string $key = null): mixed
 {
@@ -215,6 +258,58 @@ function userDisplayName(?array $user): string
     $name = trim((string) ($user['name'] ?? ''));
 
         return $name !== '' ? $name : 'Participante';
+}
+
+function mailBypass(): bool
+{
+    $value = getenv('MAIL_BYPASS');
+    if (!is_string($value)) {
+        return false;
+    }
+
+    return in_array(strtolower(trim($value)), ['1', 'true', 'yes', 'on'], true);
+}
+
+/** @return list<array{to: string, subject: string, text: string}> */
+function bypassedMails(): array
+{
+    if (!mailBypass() || session_status() !== PHP_SESSION_ACTIVE) {
+        return [];
+    }
+
+    $messages = $_SESSION['mail_bypass'] ?? [];
+    if (!is_array($messages)) {
+        return [];
+    }
+
+    $clean = [];
+    foreach ($messages as $message) {
+        if (!is_array($message)) {
+            continue;
+        }
+        $clean[] = [
+            'to' => (string) ($message['to'] ?? ''),
+            'subject' => (string) ($message['subject'] ?? ''),
+            'text' => (string) ($message['text'] ?? ''),
+        ];
+    }
+
+    return $clean;
+}
+
+function rememberBypassedMail(string $to, string $subject, string $text): void
+{
+    if (session_status() !== PHP_SESSION_ACTIVE) {
+        return;
+    }
+
+    $messages = bypassedMails();
+    $messages[] = [
+        'to' => $to,
+        'subject' => $subject,
+        'text' => $text,
+    ];
+    $_SESSION['mail_bypass'] = array_slice($messages, -5);
 }
 
 function appBaseUrl(): string
