@@ -1,11 +1,5 @@
 <?php
 
-$tiposEvento = [
-    'encontro' => 'Encontro',
-    'oficina' => 'Oficina',
-    'torneio' => 'Torneio',
-];
-
 $statusLabels = [
     'pendente' => 'Pendente',
     'aprovado' => 'Aprovado',
@@ -52,11 +46,6 @@ $podeEnviarComprovante = $jaInscrito
     && $precisaPagamento
     && $statusInscricao === 'pendente';
 $inscricaoAguarde = (int) ($inscricaoAguarde ?? 0);
-$textoEsperaInscricao = static function (int $segundos): string {
-    $unidade = $segundos === 1 ? 'segundo' : 'segundos';
-
-    return 'Aguarde ' . $segundos . ' ' . $unidade . ' para alterar a inscrição.';
-};
 
 ?>
 
@@ -67,17 +56,6 @@ $textoEsperaInscricao = static function (int $segundos): string {
 
     <article class="event-form-card">
         <h1><?= e($evento['titulo']) ?></h1>
-        <div class="event-card-top">
-            <span class="event-type">
-                <?= e($tiposEvento[$evento['tipo']] ?? 'Outro') ?>
-            </span>
-            <span class="event-modality">
-                <?= e(eventModalidadeLabel($evento['modalidade'] ?? null)) ?>
-            </span>
-            <span class="status <?= e(Event::statusClass($situacaoEvento)) ?>">
-                <?= e(Event::statusLabel($situacaoEvento)) ?>
-            </span>
-        </div>
 
         <?php
         $diasEvento = is_array($evento['dias'] ?? null) ? $evento['dias'] : [];
@@ -284,18 +262,11 @@ $textoEsperaInscricao = static function (int $segundos): string {
                                 class="button button-secondary event-registration-action"
                                 type="submit"
                                 data-registration-action
+                                data-registration-wait="<?= $inscricaoAguarde ?>"
                                 <?= $inscricaoAguarde > 0 ? 'disabled' : '' ?>
                             >
                                 Cancelar inscrição
                             </button>
-                            <p
-                                class="hint"
-                                id="registration-wait"
-                                data-registration-wait="<?= $inscricaoAguarde ?>"
-                                <?= $inscricaoAguarde > 0 ? '' : 'hidden' ?>
-                            >
-                                <?= $inscricaoAguarde > 0 ? e($textoEsperaInscricao($inscricaoAguarde)) : '' ?>
-                            </p>
                         </form>
                     <?php endif; ?>
                 <?php elseif ($eventoEncerrado): ?>
@@ -326,18 +297,11 @@ $textoEsperaInscricao = static function (int $segundos): string {
                             class="button button-primary event-registration-action"
                             type="submit"
                             data-registration-action
+                            data-registration-wait="<?= $inscricaoAguarde ?>"
                             <?= $inscricaoAguarde > 0 ? 'disabled' : '' ?>
                         >
                             Inscrever-se
                         </button>
-                        <p
-                            class="hint"
-                            id="registration-wait"
-                            data-registration-wait="<?= $inscricaoAguarde ?>"
-                            <?= $inscricaoAguarde > 0 ? '' : 'hidden' ?>
-                        >
-                            <?= $inscricaoAguarde > 0 ? e($textoEsperaInscricao($inscricaoAguarde)) : '' ?>
-                        </p>
                     </form>
                 <?php endif; ?>
             </section>
@@ -367,7 +331,7 @@ $textoEsperaInscricao = static function (int $segundos): string {
             </div>
 
         <?php
-        $mostraPartidas = in_array($evento['tipo'], ['encontro', 'oficina'], true);
+        $mostraPartidas = Event::permitePartidas($evento);
         $abasEvento = ['inscritos'];
         if ($mostraPartidas) {
             $abasEvento[] = 'partidas';
@@ -1689,23 +1653,11 @@ $textoEsperaInscricao = static function (int $segundos): string {
             });
         });
 
-        const registrationWait = document.querySelector('[data-registration-wait]');
         const registrationAction = document.querySelector('[data-registration-action]');
-        if (registrationWait && registrationAction) {
-            let restante = Number(registrationWait.dataset.registrationWait) || 0;
-            function textoEspera(segundos) {
-                return 'Aguarde ' + segundos + ' ' + (segundos === 1 ? 'segundo' : 'segundos') + ' para alterar a inscrição.';
-            }
+        if (registrationAction) {
+            let restante = Number(registrationAction.dataset.registrationWait) || 0;
             function atualizarEspera() {
-                if (restante <= 0) {
-                    registrationAction.disabled = false;
-                    registrationWait.hidden = true;
-                    registrationWait.textContent = '';
-                    return;
-                }
-                registrationAction.disabled = true;
-                registrationWait.hidden = false;
-                registrationWait.textContent = textoEspera(restante);
+                registrationAction.disabled = restante > 0;
             }
             atualizarEspera();
             if (restante > 0) {

@@ -158,6 +158,31 @@ function applyCompatibleSchemaUpdates(PDO $pdo): bool
         $changed = true;
     }
 
+    if (!isset($eventos['visivel'])) {
+        $pdo->exec(
+            'ALTER TABLE eventos
+             ADD COLUMN visivel INTEGER NOT NULL DEFAULT 1
+             CHECK (visivel IN (0, 1))'
+        );
+        $eventos['visivel'] = true;
+        $changed = true;
+    }
+
+    if (!isset($eventos['permite_partidas'])) {
+        $pdo->exec(
+            'ALTER TABLE eventos
+             ADD COLUMN permite_partidas INTEGER NOT NULL DEFAULT 0
+             CHECK (permite_partidas IN (0, 1))'
+        );
+        $pdo->exec(
+            "UPDATE eventos
+             SET permite_partidas = 1
+             WHERE tipo IN ('encontro', 'oficina')"
+        );
+        $eventos['permite_partidas'] = true;
+        $changed = true;
+    }
+
     if (tableColumns($pdo, 'evento_dias') === null) {
         $pdo->exec(
             'CREATE TABLE evento_dias (

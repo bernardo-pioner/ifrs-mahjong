@@ -5,7 +5,7 @@ declare(strict_types=1);
 final class EventController extends Controller
 {
     private const FOTOS_POR_PAGINA = 9;
-    private const INSCRICAO_INTERVALO = 5;
+    private const INSCRICAO_INTERVALO = 3;
     public function index(): void
     {
         $user = $this->requireAuth();
@@ -45,7 +45,7 @@ final class EventController extends Controller
                 ON ep.evento_id = e.id
                AND ep.participante_id = :user_id
                AND ep.status <> \'cancelado\'
-            WHERE 1 = 1
+            WHERE e.visivel = 1
         ';
 
         $params = [':user_id' => $userId];
@@ -114,7 +114,7 @@ final class EventController extends Controller
 
             return $aData <=> $bData;
         });
-        $totalEventos = (int) db()->query('SELECT COUNT(*) FROM eventos')->fetchColumn();
+        $totalEventos = (int) db()->query('SELECT COUNT(*) FROM eventos WHERE visivel = 1')->fetchColumn();
 
         $this->view('events/index', [
             'title' => 'Eventos',
@@ -176,9 +176,9 @@ final class EventController extends Controller
         verifyCsrf();
 
         $old = $this->collectFormInput();
-        [$errors, $parsed] = $this->validateEventForm($old, true, true);
+        [$errors, $parsed, $errosDias] = $this->validateEventForm($old, true, true);
 
-        if ($errors !== []) {
+        if ($errors !== [] || $errosDias !== []) {
             http_response_code(422);
             $this->view('events/create', [
                 'title' => 'Criar evento',
@@ -186,6 +186,7 @@ final class EventController extends Controller
                 'currentPath' => '/eventos',
                 'old' => $old,
                 'errors' => $errors,
+                'errosDias' => $errosDias,
             ]);
             return;
         }
@@ -261,6 +262,7 @@ final class EventController extends Controller
             'taxa' => $details['taxa'] > 0
                 ? number_format($details['taxa'], 2, '.', '')
                 : '',
+            'permite_partidas' => (int) ($evento['permite_partidas'] ?? 0) === 1 ? '1' : '0',
             'tem_premiacao' => ($details['premiacao'] ?? []) !== [] ? '1' : '0',
             'premiacao_qtd' => ($details['premiacao'] ?? []) !== []
                 ? (string) count($details['premiacao'])
@@ -308,9 +310,9 @@ final class EventController extends Controller
 
         $old = $this->collectFormInput();
         $old['tipo'] = (string) $evento['tipo'];
-        [$errors, $parsed] = $this->validateEventForm($old, false, true);
+        [$errors, $parsed, $errosDias] = $this->validateEventForm($old, false, true);
 
-        if ($errors !== []) {
+        if ($errors !== [] || $errosDias !== []) {
             http_response_code(422);
             $this->view('events/edit', [
                 'title' => 'Editar evento',
@@ -319,6 +321,7 @@ final class EventController extends Controller
                 'evento' => $evento,
                 'old' => $old,
                 'errors' => $errors,
+                'errosDias' => $errosDias,
             ]);
             return;
         }
@@ -488,7 +491,7 @@ final class EventController extends Controller
             'vagasOcupadas' => $vagasOcupadas,
             'temVaga' => $temVaga,
             'organizador' => $organizador,
-            'partidas' => in_array($evento['tipo'], ['encontro', 'oficina'], true)
+            'partidas' => Event::permitePartidas($evento)
                 ? GameMatch::forEvent((int) $id)
                 : [],
             'fotos' => $paginaFotos['itens'],
@@ -880,7 +883,7 @@ final class EventController extends Controller
         if ($incluirAtual && Event::hasLinkedRecords($eventoId)) {
             flash(
                 'error',
-                'Este evento possui partidas ou rankings vinculados e não pode ser excluído.'
+                'Este evento possui partidas vinculadas e não pode ser excluído.'
             );
             redirect('/eventos/' . $eventoId);
             return;
@@ -892,7 +895,11 @@ final class EventController extends Controller
 
         $pdo->beginTransaction();
         try {
-            $stmt = $pdo->prepare('DELETE FROM eventos WHERE id = :id');
+            $stmt = $pdo->prepare(
+                "UPDATE eventos
+                 SET visivel = 0, atualizado_em = datetime('now')
+                 WHERE id = :id AND visivel = 1"
+            );
             foreach ($alvos as $alvo) {
                 $alvoId = (int) $alvo['id'];
                 if (!Event::podeExcluir($alvo) || Event::hasLinkedRecords($alvoId)) {
@@ -946,6 +953,7 @@ final class EventController extends Controller
                  modalidade = :modalidade,
                  descricao = :descricao,
                  local = :local,
+                 permite_partidas = :permite_partidas,
                  atualizado_em = datetime(\'now\')
              WHERE id = :id'
         );
@@ -955,6 +963,7 @@ final class EventController extends Controller
             ':modalidade' => $parsed['modalidade'],
             ':descricao' => $parsed['descricao'],
             ':local' => $parsed['local'],
+            ':permite_partidas' => !empty($parsed['permite_partidas']) ? 1 : 0,
             ':id' => $eventoId,
         ]);
         Event::replaceDays($eventoId, $dias);
@@ -1343,9 +1352,9 @@ final class EventController extends Controller
             }
 
             if ($mantidas === 1) {
-                $mensagem .= ' 1 ocorrência em andamento não pôde ser excluída porque tem partidas ou rankings.';
+                $mensagem .= ' 1 ocorrência em andamento não pôde ser excluída porque tem partidas vinculadas.';
             } elseif ($mantidas > 1) {
-                $mensagem .= ' ' . $mantidas . ' ocorrências em andamento não puderam ser excluídas porque têm partidas ou rankings.';
+                $mensagem .= ' ' . $mantidas . ' ocorrências em andamento não puderam ser excluídas porque têm partidas vinculadas.';
             }
 
             return $mensagem;
@@ -1362,9 +1371,9 @@ final class EventController extends Controller
         }
 
         if ($mantidas === 1) {
-            $mensagem .= ' 1 ocorrência futura não pôde ser excluída porque tem partidas ou rankings.';
+            $mensagem .= ' 1 ocorrência futura não pôde ser excluída porque tem partidas vinculadas.';
         } elseif ($mantidas > 1) {
-            $mensagem .= ' ' . $mantidas . ' ocorrências futuras não puderam ser excluídas porque têm partidas ou rankings.';
+            $mensagem .= ' ' . $mantidas . ' ocorrências futuras não puderam ser excluídas porque têm partidas vinculadas.';
         }
 
         return $mensagem;
@@ -1388,6 +1397,7 @@ final class EventController extends Controller
             'limite' => request('limite'),
             'tem_pagamento' => isset($_POST['tem_pagamento']) ? '1' : '0',
             'taxa' => request('taxa'),
+            'permite_partidas' => isset($_POST['permite_partidas']) ? '1' : '0',
             'tem_premiacao' => isset($_POST['tem_premiacao']) ? '1' : '0',
             'premiacao_qtd' => request('premiacao_qtd', '3'),
             'premiacao' => self::collectPremiacaoInput(),
@@ -1449,11 +1459,12 @@ final class EventController extends Controller
 
     /**
      * @param array<string, mixed> $old
-     * @return array{0: list<string>, 1: array<string, mixed>}
+     * @return array{0: list<string>, 1: array<string, mixed>, 2: array<int, string>}
      */
     private function validateEventForm(array $old, bool $allowRecurrence, bool $bloquearDataPassada = false): array
     {
         $errors = [];
+        $errosDias = [];
 
         $titulo = trim($old['titulo']);
         $tipo = $old['tipo'];
@@ -1551,7 +1562,7 @@ final class EventController extends Controller
             } elseif ($horaFim !== null) {
                 $fimDia = DateTimeImmutable::createFromFormat('!Y-m-d H:i', $data . ' ' . $horaFim);
                 if (!$fimDia || $fimDia <= $inicioDia) {
-                    $errors[] = 'A hora de fim deve ser posterior à hora de início ' . $rotulo . '.';
+                    $errosDias[$indice] = 'A hora de fim deve ser posterior à hora de início.';
                     $fimDia = null;
                 }
             }
@@ -1664,12 +1675,14 @@ final class EventController extends Controller
             'limite' => $limite,
             'taxa' => $taxa,
             'premiacao' => $premiacao,
+            'permite_partidas' => in_array($tipo, ['encontro', 'oficina'], true)
+                && ($old['permite_partidas'] ?? '0') === '1',
             'recorrente' => $recorrente,
             'recorrencia_dias' => (int) $recorrenciaDias,
             'recorrencia_ocorrencias' => (int) $recorrenciaOcorrencias,
         ];
 
-        return [$errors, $parsed];
+        return [$errors, $parsed, $errosDias];
     }
 
     /** @param array<string, mixed> $user */
@@ -1712,6 +1725,7 @@ final class EventController extends Controller
                 'limite' => $parsed['limite'],
                 'taxa' => $parsed['taxa'],
                 'premiacao' => $parsed['premiacao'],
+                'permite_partidas' => !empty($parsed['permite_partidas']),
                 'dias' => $diasOcorrencia,
             ];
         }

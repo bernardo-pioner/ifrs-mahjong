@@ -84,6 +84,8 @@ CREATE TABLE IF NOT EXISTS eventos (
     data_fim TEXT,
     local TEXT,
     serie_id INTEGER,
+    visivel INTEGER NOT NULL DEFAULT 1 CHECK (visivel IN (0, 1)),
+    permite_partidas INTEGER NOT NULL DEFAULT 0 CHECK (permite_partidas IN (0, 1)),
     criado_em TEXT NOT NULL DEFAULT (datetime('now')),
     atualizado_em TEXT NOT NULL DEFAULT (datetime('now')),
     FOREIGN KEY (admin_id) REFERENCES admins(usuario_id)
@@ -324,15 +326,23 @@ INSERT INTO eventos (
     tipo,
     titulo,
     descricao,
-    local
+    local,
+    permite_partidas
 )
 SELECT
     usuario_id,
     'encontro',
     'Encontro de teste',
     'Encontro criado para testar a tela de partidas.',
-    'Sala do clube'
+    'Sala do clube',
+    1
 FROM admins
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM eventos
+    WHERE titulo = 'Encontro de teste'
+      AND tipo = 'encontro'
+)
 ORDER BY usuario_id
 LIMIT 1;
 

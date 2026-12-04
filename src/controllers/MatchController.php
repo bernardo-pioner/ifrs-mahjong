@@ -314,7 +314,7 @@ final class MatchController extends Controller
         }
 
         $evento = Event::findById((int) $eventoId);
-        if ($evento === null || !in_array($evento['tipo'], ['encontro', 'oficina'], true)) {
+        if ($evento === null || !Event::permitePartidas($evento)) {
             http_response_code(404);
             echo 'Evento não encontrado.';
             exit;

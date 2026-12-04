@@ -3,6 +3,7 @@ $old = $old ?? [];
 $tipoAtual = $old['tipo'] ?? 'encontro';
 $modalidadeAtual = $old['modalidade'] ?? 'livre';
 $temLimite = ($old['tem_limite'] ?? '0') === '1';
+$permitePartidas = ($old['permite_partidas'] ?? '0') === '1';
 $temPagamento = ($old['tem_pagamento'] ?? '0') === '1';
 $temPremiacao = $tipoAtual === 'torneio' && ($old['tem_premiacao'] ?? '0') === '1';
 $premiacaoItens = is_array($old['premiacao'] ?? null) ? array_values($old['premiacao']) : [];
@@ -11,6 +12,7 @@ if ($premiacaoQtd < 1 || $premiacaoQtd > 10) {
     $premiacaoQtd = 3;
 }
 $recorrente = ($old['recorrente'] ?? '0') === '1';
+$errosDias = is_array($errosDias ?? null) ? $errosDias : [];
 $diasEvento = is_array($old['dias'] ?? null) ? array_values($old['dias']) : [];
 if ($diasEvento === []) {
     $diasEvento = [[
@@ -135,7 +137,10 @@ function eventDayValue(array $dia, string $key, string $default = ''): string
 
         <div id="evento-dias" class="event-days" data-min="<?= e($dataMinima) ?>">
             <?php foreach ($diasEvento as $indice => $dia): ?>
-                <?php $dia = is_array($dia) ? $dia : []; ?>
+                <?php
+                $dia = is_array($dia) ? $dia : [];
+                $erroFim = isset($errosDias[$indice]) ? (string) $errosDias[$indice] : '';
+                ?>
                 <div class="event-day-row" data-day-row>
                     <div class="event-datetime-grid event-day-grid">
                         <div class="event-datetime-field">
@@ -168,8 +173,14 @@ function eventDayValue(array $dia, string $key, string $default = ''): string
                                 type="time"
                                 step="60"
                                 value="<?= eventDayValue($dia, 'fim') ?>"
+                                aria-invalid="<?= $erroFim !== '' ? 'true' : 'false' ?>"
+                                <?= $erroFim !== '' ? 'class="is-invalid"' : '' ?>
                             >
                         </div>
+                    </div>
+                    <div class="field-inline-error" data-day-end-error <?= $erroFim === '' ? 'hidden' : '' ?>>
+                        <img class="message-icon-img" src="/assets/img/yellow_attention_icon.png" alt="">
+                        <span class="hint register-input-msg register-input-error">A hora de fim deve ser posterior à hora de início.</span>
                     </div>
                     <button type="button" class="event-match-delete event-day-remove" aria-label="Remover dia">
                         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -203,6 +214,10 @@ function eventDayValue(array $dia, string $key, string $default = ''): string
                             <label>Hora de fim <span class="event-optional">(opcional)</span></label>
                             <input type="time" data-day-part="fim" step="60">
                         </div>
+                    </div>
+                    <div class="field-inline-error" data-day-end-error hidden>
+                        <img class="message-icon-img" src="/assets/img/yellow_attention_icon.png" alt="">
+                        <span class="hint register-input-msg register-input-error">A hora de fim deve ser posterior à hora de início.</span>
                     </div>
                     <button type="button" class="event-match-delete event-day-remove" aria-label="Remover dia">
                         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -292,7 +307,17 @@ function eventDayValue(array $dia, string $key, string $default = ''): string
                     <button type="button" data-format="h2" aria-label="Título 2" title="Título 2">Título 2</button>
                     <button type="button" data-format="h3" aria-label="Título 3" title="Título 3">Título 3</button>
                     <button type="button" data-format="p" aria-label="Texto" title="Texto">Texto</button>
+                    <span class="rich-text-separator" aria-hidden="true"></span>
+                    <button
+                        type="button"
+                        data-emoji-toggle
+                        aria-label="Emojis"
+                        aria-expanded="false"
+                        aria-controls="emoji-picker"
+                        title="Emojis"
+                    >😊</button>
                 </div>
+                <div class="emoji-picker" id="emoji-picker" hidden></div>
                 <div
                     id="descricao-editor"
                     class="rich-text-body"
@@ -308,6 +333,27 @@ function eventDayValue(array $dia, string $key, string $default = ''): string
         
 
         <div class="event-form-divider"></div>
+
+        <div
+            class="event-option-block"
+            id="campo-partidas"
+            <?= in_array($tipoAtual, ['encontro', 'oficina'], true) ? '' : 'hidden' ?>
+        >
+            <label class="event-registration-option" for="permite_partidas">
+                <input
+                    type="checkbox"
+                    id="permite_partidas"
+                    name="permite_partidas"
+                    value="1"
+                    <?= $permitePartidas ? 'checked' : '' ?>
+                    <?= in_array($tipoAtual, ['encontro', 'oficina'], true) ? '' : 'disabled' ?>
+                >
+                <span>
+                    <strong>Permitir cadastro de partidas.</strong>
+                </span>
+            </label>
+        </div>
+
         <div
             class="event-option-block"
             id="campo-limite"
@@ -501,6 +547,7 @@ function eventDayValue(array $dia, string $key, string $default = ''): string
     <?php endif; ?>
 </section>
 
+<script src="/assets/js/emoji-catalog.js?v=<?= (int) @filemtime(ROOT_PATH . '/public/assets/js/emoji-catalog.js') ?>"></script>
 <script src="/assets/js/event-description-editor.js?v=<?= (int) @filemtime(ROOT_PATH . '/public/assets/js/event-description-editor.js') ?>"></script>
 <script>
     document.addEventListener('DOMContentLoaded', function () {
@@ -527,6 +574,8 @@ function eventDayValue(array $dia, string $key, string $default = ''): string
         const recorrenciaOcorrencias = document.getElementById('recorrencia_ocorrencias');
         const campoModalidade = document.getElementById('campo-modalidade');
         const inputModalidade = document.getElementById('modalidade');
+        const campoPartidas = document.getElementById('campo-partidas');
+        const permitePartidas = document.getElementById('permite_partidas');
 
         function tipoComExtras() {
             const tipoSelecionado = document.querySelector('input[name="tipo"]:checked');
@@ -537,6 +586,12 @@ function eventDayValue(array $dia, string $key, string $default = ''): string
         function tipoComPremiacao() {
             const tipoSelecionado = document.querySelector('input[name="tipo"]:checked');
             return tipoSelecionado && tipoSelecionado.value === 'torneio';
+        }
+
+        function tipoComPartidas() {
+            const tipoSelecionado = document.querySelector('input[name="tipo"]:checked');
+            return tipoSelecionado &&
+                (tipoSelecionado.value === 'encontro' || tipoSelecionado.value === 'oficina');
         }
 
         function atualizarCampoModalidade() {
@@ -566,6 +621,16 @@ function eventDayValue(array $dia, string $key, string $default = ''): string
             }
             if (!mostrarPremiacao && temPremiacao) {
                 temPremiacao.checked = false;
+            }
+            const mostrarPartidas = tipoComPartidas();
+            if (campoPartidas) {
+                campoPartidas.hidden = !mostrarPartidas;
+            }
+            if (permitePartidas) {
+                permitePartidas.disabled = !mostrarPartidas;
+                if (!mostrarPartidas) {
+                    permitePartidas.checked = false;
+                }
             }
             atualizarCampoLimiteValor();
             atualizarCampoTaxa();
@@ -714,19 +779,57 @@ function eventDayValue(array $dia, string $key, string $default = ''): string
                 return;
             }
 
-            const minimo = minutoSeguinte(inicio.value);
+            const minimo = minutoSeguinte(inicio.value.slice(0, 5));
             if (!minimo) {
                 fim.value = '';
                 fim.disabled = inicio.value !== '';
                 fim.removeAttribute('min');
+                mostrarErroFim(linha, false);
                 return;
             }
 
             fim.disabled = false;
-            fim.min = minimo;
-            if (fim.value && fim.value < minimo) {
-                fim.value = '';
+            fim.removeAttribute('min');
+            const fimInformado = fim.value.slice(0, 5);
+            mostrarErroFim(linha, fimInformado !== '' && fimInformado < minimo);
+        }
+
+        function mostrarErroFim(linha, ativo) {
+            const aviso = linha.querySelector('[data-day-end-error]');
+            const fim = campoDoDia(linha, 'fim');
+            if (aviso) {
+                aviso.hidden = !ativo;
             }
+            if (!fim) {
+                return;
+            }
+            fim.classList.toggle('is-invalid', ativo);
+            fim.setAttribute('aria-invalid', ativo ? 'true' : 'false');
+        }
+
+        function horariosFimValidos() {
+            if (!listaDias) {
+                return true;
+            }
+
+            let valido = true;
+            let primeiro = null;
+            listaDias.querySelectorAll('[data-day-row]').forEach(function (linha) {
+                ajustarHoraFim(linha);
+                const aviso = linha.querySelector('[data-day-end-error]');
+                if (aviso && !aviso.hidden) {
+                    valido = false;
+                    if (!primeiro) {
+                        primeiro = campoDoDia(linha, 'fim');
+                    }
+                }
+            });
+
+            if (primeiro) {
+                primeiro.focus();
+            }
+
+            return valido;
         }
 
         function abrirCalendario(campo) {
@@ -843,6 +946,15 @@ function eventDayValue(array $dia, string $key, string $default = ''): string
         atualizarCampoRecorrencia();
 
         const formEvento = document.querySelector('.event-form-card');
+        if (formEvento) {
+            formEvento.addEventListener('submit', function (event) {
+                if (horariosFimValidos()) {
+                    return;
+                }
+                event.preventDefault();
+                event.stopImmediatePropagation();
+            }, true);
+        }
         const aplicarSerie = document.getElementById('aplicar_serie');
         const seriesModal = document.getElementById('series-choice-modal');
         if (formEvento && aplicarSerie && seriesModal) {

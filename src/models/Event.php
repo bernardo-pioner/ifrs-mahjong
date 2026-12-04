@@ -6,7 +6,7 @@ final class Event
 {
     public static function count(): int
     {
-        return (int) db()->query('SELECT COUNT(*) FROM eventos')->fetchColumn();
+        return (int) db()->query('SELECT COUNT(*) FROM eventos WHERE visivel = 1')->fetchColumn();
     }
 
     public static function countFutureInSeries(?int $serieId, ?string $dataInicio): int
@@ -26,6 +26,7 @@ final class Event
              FROM eventos
              WHERE serie_id = :serie
                AND data_inicio > :inicio
+               AND visivel = 1
              ORDER BY data_inicio ASC, id ASC'
         );
         $stmt->execute([
@@ -49,6 +50,12 @@ final class Event
     public static function podeExcluir(array $evento): bool
     {
         return in_array(self::status($evento), ['aberto', 'fechado'], true);
+    }
+
+    public static function permitePartidas(array $evento): bool
+    {
+        return in_array((string) ($evento['tipo'] ?? ''), ['encontro', 'oficina'], true)
+            && (int) ($evento['permite_partidas'] ?? 0) === 1;
     }
 
     public static function status(array $evento, ?DateTimeImmutable $agora = null): string
@@ -180,7 +187,8 @@ final class Event
                AND evento_id IN (
                    SELECT e.id
                    FROM eventos e
-                   WHERE {$referencia} IS NOT NULL
+                   WHERE e.visivel = 1
+                     AND {$referencia} IS NOT NULL
                      AND datetime({$referencia}) <= datetime('now', 'localtime')
                )"
         );
@@ -197,6 +205,7 @@ final class Event
             'SELECT *
              FROM eventos
              WHERE serie_id = :serie
+               AND visivel = 1
              ORDER BY data_inicio ASC, id ASC'
         );
         $stmt->execute([':serie' => $serieId]);
@@ -255,7 +264,8 @@ final class Event
             'SELECT e.*, u.nome AS organizador
              FROM eventos e
              LEFT JOIN usuarios u ON u.id = e.admin_id
-             WHERE e.id = :id'
+             WHERE e.id = :id
+               AND e.visivel = 1'
         );
         $stmt->execute([':id' => $id]);
         $evento = $stmt->fetch();
@@ -833,9 +843,9 @@ final class Event
 
         $stmt = $pdo->prepare(
             'INSERT INTO eventos
-                (admin_id, tipo, modalidade, titulo, descricao, data_inicio, data_fim, local, serie_id)
+                (admin_id, tipo, modalidade, titulo, descricao, data_inicio, data_fim, local, serie_id, permite_partidas)
              VALUES
-                (:admin_id, :tipo, :modalidade, :titulo, :descricao, :data_inicio, :data_fim, :local, :serie_id)'
+                (:admin_id, :tipo, :modalidade, :titulo, :descricao, :data_inicio, :data_fim, :local, :serie_id, :permite_partidas)'
         );
         $stmt->execute([
             ':admin_id' => $data['admin_id'],
@@ -847,6 +857,7 @@ final class Event
             ':data_fim' => $dataFim,
             ':local' => $data['local'],
             ':serie_id' => $data['serie_id'] ?? null,
+            ':permite_partidas' => !empty($data['permite_partidas']) ? 1 : 0,
         ]);
 
         $eventoId = (int) $pdo->lastInsertId();
@@ -1257,6 +1268,10 @@ final class Event
             return false;
         }
 
+        if (self::isEmAndamento($evento) || self::isEncerrado($evento)) {
+            return false;
+        }
+
         $participanteId = (int) ($participation['participante_id'] ?? 0);
         if ($participanteId > 0 && self::participantHasMatches((int) ($evento['id'] ?? 0), $participanteId)) {
             return false;
@@ -1264,7 +1279,7 @@ final class Event
 
         $tipo = (string) ($evento['tipo'] ?? '');
         if ($tipo === 'encontro') {
-            return !self::isEncerrado($evento);
+            return true;
         }
 
         if (in_array($tipo, ['torneio', 'oficina'], true)) {
@@ -1286,6 +1301,10 @@ final class Event
 
         if (self::participantHasMatches((int) $evento['id'], $participanteId)) {
             return ['ok' => false, 'error' => 'Não é possível cancelar a inscrição porque existem partidas associadas a você neste evento.'];
+        }
+
+        if (self::isEmAndamento($evento)) {
+            return ['ok' => false, 'error' => 'Não é possível cancelar a inscrição de um evento em andamento.'];
         }
 
         $tipo = (string) ($evento['tipo'] ?? '');

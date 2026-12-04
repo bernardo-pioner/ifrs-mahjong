@@ -2685,9 +2685,64 @@ button.btn-delete-user svg {
     background: var(--line);
 }
 
+.emoji-picker {
+    max-height: 16rem;
+    overflow: auto;
+    padding: 0 0.45rem 0.55rem;
+    background: #fff;
+    border-bottom: 1px solid var(--line);
+    font-family: "Segoe UI Emoji", "Segoe UI Symbol", "Apple Color Emoji", sans-serif;
+}
+
+.emoji-picker[hidden] {
+    display: none;
+}
+
+.emoji-picker-title {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin: 0 0 0.15rem;
+    padding: 0.45rem 0.1rem 0.25rem;
+    background: #fff;
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+
+.emoji-picker-grid {
+    display: grid;
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+    gap: 0.15rem;
+}
+
+.emoji-picker-grid--mahjong {
+    font-family: "Segoe UI Symbol", sans-serif;
+}
+
+.emoji-picker button {
+    min-height: 2rem;
+    padding: 0;
+    border: 0;
+    border-radius: 0.35rem;
+    background: transparent;
+    font-family: inherit;
+    font-size: 1.15rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.emoji-picker button:hover,
+.emoji-picker button:focus-visible {
+    background: #f7f5ef;
+    outline: none;
+}
+
 .rich-text-body {
     min-height: 8.5rem;
     padding: 0.7rem 0.8rem;
+    font-family: var(--font-body), "Segoe UI Emoji", "Segoe UI Symbol", sans-serif;
     line-height: 1.5;
     outline: none;
 }
@@ -2727,6 +2782,7 @@ button.btn-delete-user svg {
 }
 
 .event-description {
+    font-family: var(--font-body), "Segoe UI Emoji", "Segoe UI Symbol", sans-serif;
     line-height: 1.55;
 }
 
@@ -2759,9 +2815,27 @@ button.btn-delete-user svg {
 }
 
 .event-day-row {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 0.65rem;
+    row-gap: 0.35rem;
     align-items: end;
-    gap: 0.65rem;
+}
+
+.field-inline-error[data-day-end-error] {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    grid-column: 1;
+    grid-row: 2;
+}
+
+.field-inline-error[data-day-end-error][hidden] {
+    display: none;
+}
+
+.event-datetime-field input.is-invalid {
+    border-color: var(--lacquer);
 }
 
 .event-day-grid {

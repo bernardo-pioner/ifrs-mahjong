@@ -400,6 +400,7 @@ final class Notification
              FROM evento_participantes ep
              INNER JOIN eventos e ON e.id = ep.evento_id
              WHERE ep.participante_id = :usuario_id
+               AND e.visivel = 1
                AND e.tipo IN ('oficina', 'torneio')
                AND ep.status IN ('aprovado', 'cancelado')
              ORDER BY ep.inscrito_em DESC, e.id DESC"
@@ -434,7 +435,8 @@ final class Notification
              FROM evento_participantes ep
              INNER JOIN eventos e ON e.id = ep.evento_id
              INNER JOIN usuarios u ON u.id = ep.participante_id
-             WHERE ep.status = 'pendente'
+             WHERE e.visivel = 1
+               AND ep.status = 'pendente'
              ORDER BY ep.inscrito_em DESC, e.id DESC"
         );
         foreach ($pendentes->fetchAll() as $row) {
@@ -638,7 +640,8 @@ final class Notification
         $eventos = db()->query(
             'SELECT id, titulo, tipo, criado_em, serie_id
              FROM eventos
-             WHERE serie_id IS NULL OR id = serie_id
+             WHERE visivel = 1
+               AND (serie_id IS NULL OR id = serie_id)
              ORDER BY criado_em DESC, id DESC'
         );
 

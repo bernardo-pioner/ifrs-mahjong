@@ -402,6 +402,7 @@ function formatEventDescription(?string $value): string
     }
 
     sanitizeEventDescriptionNode($root);
+    normalizeEventDescriptionBlocks($root);
     $html = '';
     foreach ($root->childNodes as $child) {
         $html .= $document->saveHTML($child);
@@ -413,12 +414,99 @@ function formatEventDescription(?string $value): string
 function eventDescriptionText(string $html): string
 {
     $texto = preg_replace('/<\s*br\s*\/?\s*>/i', "\n", $html) ?? $html;
+    $texto = preg_replace('/<\s*(?:p|h1|h2|h3|div)\b[^>]*>/i', '', $texto) ?? $texto;
     $texto = preg_replace('/<\/(?:p|h1|h2|h3|div)>/i', "\n", $texto) ?? $texto;
     $texto = html_entity_decode(strip_tags($texto), ENT_QUOTES | ENT_HTML5, 'UTF-8');
     $texto = preg_replace("/[ \t]+/u", ' ', $texto) ?? $texto;
     $texto = preg_replace("/\n{3,}/u", "\n\n", $texto) ?? $texto;
 
     return trim($texto);
+}
+
+function eventDescriptionNodeIsBlank(DOMNode $node): bool
+{
+    if ($node instanceof DOMElement && strtolower($node->nodeName) === 'br') {
+        return true;
+    }
+
+    foreach ($node->childNodes as $child) {
+        if ($child instanceof DOMText) {
+            $texto = str_replace("\u{200b}", '', $child->textContent ?? '');
+            $texto = str_replace("\xC2\xA0", ' ', $texto);
+            if (trim($texto) !== '') {
+                return false;
+            }
+            continue;
+        }
+        if ($child instanceof DOMElement) {
+            $tag = strtolower($child->nodeName);
+            if ($tag === 'br') {
+                continue;
+            }
+            if (!eventDescriptionNodeIsBlank($child)) {
+                return false;
+            }
+        }
+    }
+
+    return true;
+}
+
+function eventDescriptionNodeHasBreak(DOMNode $node): bool
+{
+    if ($node instanceof DOMElement && strtolower($node->nodeName) === 'br') {
+        return true;
+    }
+
+    foreach ($node->childNodes as $child) {
+        if ($child instanceof DOMElement) {
+            if (strtolower($child->nodeName) === 'br' || eventDescriptionNodeHasBreak($child)) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+function normalizeEventDescriptionBlocks(DOMElement $root): void
+{
+    $document = $root->ownerDocument;
+    if (!$document instanceof DOMDocument) {
+        return;
+    }
+
+    $children = [];
+    foreach ($root->childNodes as $child) {
+        $children[] = $child;
+    }
+
+    foreach ($children as $child) {
+        if ($child instanceof DOMText) {
+            $texto = str_replace("\u{200b}", '', $child->textContent ?? '');
+            $texto = str_replace("\xC2\xA0", ' ', $texto);
+            if (trim($texto) === '') {
+                $root->removeChild($child);
+                continue;
+            }
+            $paragraph = $document->createElement('p');
+            $root->insertBefore($paragraph, $child);
+            $paragraph->appendChild($child);
+            continue;
+        }
+
+        if (!$child instanceof DOMElement) {
+            continue;
+        }
+
+        $tag = strtolower($child->nodeName);
+        if ($tag === 'p' && eventDescriptionNodeIsBlank($child)) {
+            while ($child->firstChild) {
+                $child->removeChild($child->firstChild);
+            }
+            $child->appendChild($document->createElement('br'));
+        }
+    }
 }
 
 function sanitizeEventDescriptionNode(DOMNode $node): void
@@ -488,8 +576,13 @@ function sanitizeEventDescriptionNode(DOMNode $node): void
             }
         }
 
+        if ($tag === 'br') {
+            continue;
+        }
+
         $texto = str_replace("\u{200b}", '', $child->textContent ?? '');
-        if ($tag !== 'br' && trim($texto) === '') {
+        $texto = str_replace("\xC2\xA0", ' ', $texto);
+        if (trim($texto) === '' && !eventDescriptionNodeHasBreak($child)) {
             $node->removeChild($child);
         }
     }
