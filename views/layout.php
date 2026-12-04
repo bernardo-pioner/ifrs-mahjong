@@ -13,6 +13,7 @@ $userPhoto = is_array($user) ? userPhotoUrl($user) : null;
 $logoUrl = clubLogoUrl();
 $navItems = [
     ['href' => '/', 'label' => 'Dashboard', 'icon' => 'icon-dashboard', 'adminOnly' => false],
+    ['href' => '/torneios', 'label' => 'Torneios', 'icon' => 'icon-trophy', 'adminOnly' => false],
     ['href' => '/eventos', 'label' => 'Eventos', 'icon' => 'icon-calendar', 'adminOnly' => false],
     ['href' => '/partidas', 'label' => 'Partidas', 'icon' => 'icon-mahjong', 'adminOnly' => false],
     ['href' => '/rankings', 'label' => 'Rankings', 'icon' => 'icon-chart', 'adminOnly' => false],

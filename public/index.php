@@ -69,6 +69,10 @@ $router->get('/eventos/{id}/partidas/{partidaId}/editar', [$matches, 'edit']);
 $router->post('/eventos/{id}/partidas/{partidaId}/editar', [$matches, 'storeEdit']);
 $router->post('/eventos/{id}/partidas/{partidaId}/excluir', [$matches, 'destroy']);
 $router->get('/rankings', [$rankings, 'index']);
+$router->get('/torneios', [$events, 'tournaments']);
+$router->get('/torneios/novo', [$events, 'createTournament']);
+$router->post('/torneios/novo', [$events, 'storeTournament']);
+$router->get('/torneios/{id}', [$events, 'showTournament']);
 
 $router->get('/usuarios', [$users, 'index']);
 $router->get('/usuarios/editar', [$users, 'edit']);

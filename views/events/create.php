@@ -43,7 +43,7 @@ function eventDayValue(array $dia, string $key, string $default = ''): string
 <section class="event-form-page event-form-page--composer">
     <header class="event-form-header">
         <div class="page-title-row">
-            <a class="page-back" href="/eventos">← Voltar para eventos</a>
+            <a class="page-back" href="<?= e($voltarUrl ?? '/eventos') ?>"><?= e($voltarRotulo ?? '← Voltar para eventos') ?></a>
             <h1><?= e($tituloPagina) ?></h1>
         </div>
         <p><?= e($descricaoPagina) ?></p>
@@ -71,7 +71,7 @@ function eventDayValue(array $dia, string $key, string $default = ''): string
         <?php endif; ?>
 
         <div class="form-field">
-            <label for="titulo">Nome do evento</label>
+            <label for="titulo"><?= !empty($somenteTorneio) ? 'Nome do torneio' : 'Nome do evento' ?></label>
             <input
                 id="titulo"
                 name="titulo"
@@ -79,14 +79,17 @@ function eventDayValue(array $dia, string $key, string $default = ''): string
                 maxlength="160"
                 required
                 value="<?= eventFormValue($old, 'titulo') ?>"
-                placeholder="Ex.: Encontro do Clube"
+                placeholder="<?= !empty($somenteTorneio) ? 'Ex.: Torneio de fim de ano' : 'Ex.: Encontro do Clube' ?>"
             >
         </div>
 
         <?php if ($isEdit): ?>
             <input type="hidden" name="tipo" value="<?= e($tipoAtual) ?>">
+        <?php elseif (!empty($somenteTorneio)): ?>
+            <input type="radio" name="tipo" value="torneio" checked hidden>
         <?php endif; ?>
 
+        <?php if (empty($somenteTorneio)): ?>
         <fieldset class="form-field<?= $isEdit ? ' is-locked' : '' ?>">
             <legend>Tipo de evento</legend>
 
@@ -116,6 +119,7 @@ function eventDayValue(array $dia, string $key, string $default = ''): string
                 <?php endforeach; ?>
             </div>
         </fieldset>
+        <?php endif; ?>
 
         <div class="form-field" id="campo-modalidade" <?= $tipoAtual === 'torneio' ? '' : 'hidden' ?>>
             <label for="modalidade">Modalidade</label>
@@ -512,7 +516,7 @@ function eventDayValue(array $dia, string $key, string $default = ''): string
                 </label>
             <?php endif; ?>
 
-            <a class="button button-secondary" href="/eventos">Cancelar</a>
+            <a class="button button-secondary" href="<?= e($voltarUrl ?? '/eventos') ?>">Cancelar</a>
 
             <button class="button button-primary" type="submit">
                 <?= e($textoBotao ?? 'Criar evento') ?>

@@ -141,6 +141,67 @@ final class EventController extends Controller
         $this->json(['ok' => true]);
     }
 
+    public function tournaments(): void
+    {
+        $user = $this->requireAuth();
+        $lista = $this->listarEventos($user, 'torneio');
+
+        $this->view('tournaments/index', [
+            'title' => 'Torneios',
+            'user' => $user,
+            'currentPath' => '/torneios',
+            'eventos' => $lista['eventos'],
+            'busca' => $lista['busca'],
+            'inscricaoFiltro' => $lista['inscricao'],
+            'situacaoFiltro' => $lista['situacao'],
+            'clubeSemTorneios' => $lista['total'] === 0,
+            'publicarAvisos' => !empty($_SESSION['eventos_avisar']),
+        ]);
+    }
+
+    public function showTournament(string $id): void
+    {
+        $user = $this->requireAuth();
+        if (!ctype_digit($id) || (int) $id <= 0) {
+            http_response_code(404);
+            echo 'Torneio não encontrado.';
+            return;
+        }
+
+        $evento = Event::findById((int) $id);
+        if ($evento === null || ($evento['tipo'] ?? '') !== 'torneio') {
+            http_response_code(404);
+            echo 'Torneio não encontrado.';
+            return;
+        }
+
+        $evento['dias'] = Event::daysFor((int) $evento['id']);
+        $proxima = Event::dataMaisProxima($evento);
+        if ($proxima !== null) {
+            $evento['data_inicio'] = $proxima;
+        }
+
+        $this->view('tournaments/show', [
+            'title' => (string) $evento['titulo'],
+            'user' => $user,
+            'currentPath' => '/torneios',
+            'evento' => $evento,
+            'details' => Event::typeDetails($evento),
+            'partidas' => GameMatch::forEvent((int) $evento['id']),
+        ]);
+    }
+
+    public function createTournament(): void
+    {
+        $user = $this->requireAdmin();
+        $this->view('events/create', $this->dadosFormularioTorneio($user, ['tipo' => 'torneio'], []));
+    }
+
+    public function storeTournament(): void
+    {
+        $this->publicarEvento(true);
+    }
+
     public function sendNoticeEmails(): void
     {
         $this->requireAuth();
@@ -172,27 +233,45 @@ final class EventController extends Controller
 
     public function store(): void
     {
-        $user = $this->requireOrganizer();
+        $this->publicarEvento(false);
+    }
+
+    private function publicarEvento(bool $torneio): void
+    {
+        $user = $torneio ? $this->requireAdmin() : $this->requireOrganizer();
         verifyCsrf();
 
         $old = $this->collectFormInput();
+        if ($torneio) {
+            $old['tipo'] = 'torneio';
+        }
         [$errors, $parsed, $errosDias] = $this->validateEventForm($old, true, true);
 
         if ($errors !== [] || $errosDias !== []) {
             http_response_code(422);
-            $this->view('events/create', [
-                'title' => 'Criar evento',
-                'user' => $user,
-                'currentPath' => '/eventos',
-                'old' => $old,
-                'errors' => $errors,
-                'errosDias' => $errosDias,
-            ]);
+            $this->view('events/create', $torneio
+                ? $this->dadosFormularioTorneio($user, $old, $errors, $errosDias)
+                : [
+                    'title' => 'Criar evento',
+                    'user' => $user,
+                    'currentPath' => '/eventos',
+                    'old' => $old,
+                    'errors' => $errors,
+                    'errosDias' => $errosDias,
+                ]);
             return;
         }
 
         $bases = $this->basesDoFormulario($user, $parsed);
         Event::createMany($bases);
+
+        if ($torneio) {
+            flash('success', $parsed['recorrente']
+                ? 'Série de ' . count($bases) . ' torneios criada com sucesso.'
+                : 'Torneio criado com sucesso.');
+            $_SESSION['eventos_avisar'] = 1;
+            redirect('/torneios');
+        }
 
         if ($parsed['recorrente']) {
             flash('success', 'Série de ' . count($bases) . ' eventos criada com sucesso.');
@@ -203,6 +282,148 @@ final class EventController extends Controller
         $_SESSION['eventos_avisar'] = 1;
 
         redirect('/eventos');
+    }
+
+    /**
+     * @param array<string, mixed> $user
+     * @param array<string, mixed> $old
+     * @param list<string> $errors
+     * @param array<string, mixed> $errosDias
+     * @return array<string, mixed>
+     */
+    private function dadosFormularioTorneio(array $user, array $old, array $errors, array $errosDias = []): array
+    {
+        $old['tipo'] = 'torneio';
+
+        return [
+            'title' => 'Criar torneio',
+            'tituloPagina' => 'Criar torneio',
+            'descricaoPagina' => 'Preencha os dados para publicar um novo torneio do clube.',
+            'user' => $user,
+            'currentPath' => '/torneios',
+            'old' => $old,
+            'errors' => $errors,
+            'errosDias' => $errosDias,
+            'somenteTorneio' => true,
+            'acaoFormulario' => '/torneios/novo',
+            'voltarUrl' => '/torneios',
+            'voltarRotulo' => '← Voltar para torneios',
+            'textoBotao' => 'Criar torneio',
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $user
+     * @return array{eventos: list<array<string, mixed>>, busca: string, inscricao: string, situacao: string, total: int}
+     */
+    private function listarEventos(array $user, ?string $tipoFixo = null): array
+    {
+        $busca = trim((string) ($_GET['busca'] ?? ''));
+        $inscricao = (string) ($_GET['inscricao'] ?? '');
+        $situacao = (string) ($_GET['situacao'] ?? '');
+        $ehAdmin = isAdmin($user);
+        $inscricoesValidas = ['pendente', 'inscrito', 'nao_inscrito'];
+        $situacoesValidas = ['aberto', 'fechado', 'em_andamento', 'encerrado'];
+
+        if ($ehAdmin || !in_array($inscricao, $inscricoesValidas, true)) {
+            $inscricao = '';
+        }
+        if (!$ehAdmin || !in_array($situacao, $situacoesValidas, true)) {
+            $situacao = '';
+        }
+
+        $userId = (int) $user['id'];
+        $sql = '
+            SELECT
+                e.*,
+                u.nome AS organizador,
+                ep.status AS minha_inscricao
+            FROM eventos e
+            LEFT JOIN usuarios u ON u.id = e.admin_id
+            LEFT JOIN evento_participantes ep
+                ON ep.evento_id = e.id
+               AND ep.participante_id = :user_id
+               AND ep.status <> \'cancelado\'
+            WHERE e.visivel = 1
+        ';
+        $params = [':user_id' => $userId];
+
+        if ($busca !== '') {
+            $sql .= ' AND e.titulo LIKE :busca';
+            $params[':busca'] = '%' . $busca . '%';
+        }
+        if ($tipoFixo !== null) {
+            $sql .= ' AND e.tipo = :tipo';
+            $params[':tipo'] = $tipoFixo;
+        }
+
+        if ($inscricao === 'pendente') {
+            $sql .= " AND ep.status = 'pendente'";
+        } elseif ($inscricao === 'inscrito') {
+            $sql .= " AND ep.status = 'aprovado'";
+        } elseif ($inscricao === 'nao_inscrito') {
+            $sql .= ' AND ep.evento_id IS NULL';
+        }
+
+        $sql .= '
+            ORDER BY
+                e.data_inicio IS NULL,
+                e.data_inicio ASC,
+                e.id DESC
+        ';
+
+        $stmt = db()->prepare($sql);
+        $stmt->execute($params);
+        $eventos = $stmt->fetchAll();
+        Event::attachDays($eventos);
+        Event::attachCapacity($eventos);
+        if ($inscricao !== '') {
+            $eventos = array_values(array_filter(
+                $eventos,
+                static fn (array $evento): bool => Event::status($evento) !== 'encerrado'
+            ));
+        }
+        if ($situacao !== '') {
+            $eventos = array_values(array_filter(
+                $eventos,
+                static fn (array $evento): bool => Event::status($evento) === $situacao
+            ));
+        }
+        foreach ($eventos as &$evento) {
+            $proxima = Event::dataMaisProxima($evento);
+            if ($proxima !== null) {
+                $evento['data_inicio'] = $proxima;
+            }
+        }
+        unset($evento);
+        usort($eventos, static function (array $a, array $b): int {
+            $aData = (string) ($a['data_inicio'] ?? '');
+            $bData = (string) ($b['data_inicio'] ?? '');
+            if ($aData === $bData) {
+                return (int) ($b['id'] ?? 0) <=> (int) ($a['id'] ?? 0);
+            }
+            if ($aData === '') {
+                return 1;
+            }
+            if ($bData === '') {
+                return -1;
+            }
+
+            return $aData <=> $bData;
+        });
+
+        $totalSql = 'SELECT COUNT(*) FROM eventos WHERE visivel = 1';
+        if ($tipoFixo !== null) {
+            $totalSql .= ' AND tipo = ' . db()->quote($tipoFixo);
+        }
+
+        return [
+            'eventos' => $eventos,
+            'busca' => $busca,
+            'inscricao' => $inscricao,
+            'situacao' => $situacao,
+            'total' => (int) db()->query($totalSql)->fetchColumn(),
+        ];
     }
 
     public function edit(string $id): void
