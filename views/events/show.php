@@ -4,6 +4,7 @@ $statusLabels = [
     'pendente' => 'Pendente',
     'aprovado' => 'Aprovado',
     'cancelado' => 'Cancelado',
+    'convidado' => 'Convidado',
 ];
 
 $formatarData = static function (?string $data): string {
@@ -177,11 +178,15 @@ $inscricaoAguarde = (int) ($inscricaoAguarde ?? 0);
                 <?php if ($jaInscrito): ?>
                     <p>
                         Status:
-                        <strong class="event-participant-status is-<?= e($statusInscricao) ?>">
-                            <?= e($statusLabels[$statusInscricao] ?? $statusInscricao) ?>
-                        </strong>
-                        <?php if ((int) ($minhaParticipacao['suplente'] ?? 0) === 1): ?>
-                            <strong class="event-participant-status is-suplente">Suplente</strong>
+                        <?php if ((int) ($minhaParticipacao['ausente'] ?? 0) === 1): ?>
+                            <strong class="event-participant-status is-ausente">Ausente</strong>
+                        <?php else: ?>
+                            <strong class="event-participant-status is-<?= e($statusInscricao) ?>">
+                                <?= e($statusLabels[$statusInscricao] ?? $statusInscricao) ?>
+                            </strong>
+                            <?php if ((int) ($minhaParticipacao['suplente'] ?? 0) === 1): ?>
+                                <strong class="event-participant-status is-suplente">Suplente<?= trim((string) ($minhaParticipacao['substitui_nome'] ?? '')) !== '' ? ' de ' . e((string) $minhaParticipacao['substitui_nome']) : '' ?></strong>
+                            <?php endif; ?>
                         <?php endif; ?>
                     </p>
 
@@ -345,7 +350,7 @@ $inscricaoAguarde = (int) ($inscricaoAguarde ?? 0);
         $pendentes = [];
         $demaisParticipantes = [];
         foreach ($participantes ?? [] as $inscrito) {
-            if ((int) ($inscrito['suplente'] ?? 0) !== 1) {
+            if ((int) ($inscrito['suplente'] ?? 0) !== 1 && (int) ($inscrito['ausente'] ?? 0) !== 1) {
                 $totalInscritos++;
             }
             if ($podeGerirEvento && ($inscrito['status'] ?? '') === 'pendente') {
@@ -413,11 +418,15 @@ $inscricaoAguarde = (int) ($inscricaoAguarde ?? 0);
                         </button>
 
                         <div class="event-participant-meta">
-                            <span class="event-participant-status is-<?= e($participante['status']) ?>">
-                                <?= e($statusLabels[$participante['status']] ?? $participante['status']) ?>
-                            </span>
-                            <?php if ((int) ($participante['suplente'] ?? 0) === 1): ?>
-                                <span class="event-participant-status is-suplente">Suplente</span>
+                            <?php if ((int) ($participante['ausente'] ?? 0) === 1): ?>
+                                <span class="event-participant-status is-ausente">Ausente</span>
+                            <?php else: ?>
+                                <span class="event-participant-status is-<?= e($participante['status']) ?>">
+                                    <?= e($statusLabels[$participante['status']] ?? $participante['status']) ?>
+                                </span>
+                                <?php if ((int) ($participante['suplente'] ?? 0) === 1): ?>
+                                    <span class="event-participant-status is-suplente">Suplente<?= trim((string) ($participante['substitui_nome'] ?? '')) !== '' ? ' de ' . e((string) $participante['substitui_nome']) : '' ?></span>
+                                <?php endif; ?>
                             <?php endif; ?>
 
                             <?php if (!empty($participante['pode_ver_comprovante'])): ?>
@@ -434,7 +443,7 @@ $inscricaoAguarde = (int) ($inscricaoAguarde ?? 0);
                     </div>
                 </div>
 
-                <?php if ($podeGerirEvento): ?>
+                <?php if ($podeGerirEvento && empty($participante['convidado'])): ?>
                     <?php
                     $rotuloAcao = $displayName;
                     if ($nickname !== '' && $nickname !== $displayName) {
@@ -452,6 +461,7 @@ $inscricaoAguarde = (int) ($inscricaoAguarde ?? 0);
                         data-label="<?= e($rotuloAcao) ?>"
                         data-status="<?= e((string) $participante['status']) ?>"
                         data-suplente="<?= (int) ($participante['suplente'] ?? 0) === 1 ? '1' : '0' ?>"
+                        data-ausente="<?= (int) ($participante['ausente'] ?? 0) === 1 ? '1' : '0' ?>"
                     >
                         <span class="user-actions-dots" aria-hidden="true"></span>
                     </button>
@@ -1471,14 +1481,15 @@ $inscricaoAguarde = (int) ($inscricaoAguarde ?? 0);
                 + '/status';
             const status = trigger.dataset.status || '';
             const cancelada = status === 'cancelado';
+            const ausente = trigger.dataset.ausente === '1';
             const suplente = trigger.dataset.suplente === '1';
 
             approveForm.action = action;
             pendingForm.action = action;
             suplenteForm.action = action;
-            approveForm.hidden = cancelada || status === 'aprovado';
-            pendingForm.hidden = cancelada || status === 'pendente';
-            suplenteForm.hidden = cancelada;
+            approveForm.hidden = cancelada || ausente || status === 'aprovado';
+            pendingForm.hidden = cancelada || ausente || status === 'pendente';
+            suplenteForm.hidden = cancelada || ausente;
             suplenteInput.value = suplente ? '0' : '1';
             suplenteButton.textContent = suplente ? 'Remover suplente' : 'Marcar como suplente';
 

@@ -114,6 +114,7 @@ CREATE TABLE IF NOT EXISTS evento_participantes (
     status TEXT NOT NULL DEFAULT 'pendente'
         CHECK (status IN ('pendente', 'aprovado', 'cancelado')),
     suplente INTEGER NOT NULL DEFAULT 0 CHECK (suplente IN (0, 1)),
+    ausente INTEGER NOT NULL DEFAULT 0 CHECK (ausente IN (0, 1)),
     PRIMARY KEY (evento_id, participante_id),
     FOREIGN KEY (evento_id) REFERENCES eventos(id) ON DELETE CASCADE,
     FOREIGN KEY (participante_id) REFERENCES participantes(usuario_id)
@@ -128,6 +129,12 @@ CREATE TABLE IF NOT EXISTS torneios (
     formato TEXT NOT NULL DEFAULT 'riichi'
         CHECK (formato IN ('riichi', 'hong_kong', 'sichuan', 'outro')),
     premiacao TEXT,
+    pontuacao_inicial INTEGER NOT NULL DEFAULT 25000,
+    pontuacao_retorno INTEGER NOT NULL DEFAULT 30000,
+    uma TEXT,
+    oka INTEGER,
+    criterio_desempate TEXT NOT NULL DEFAULT 'pontuacao',
+    jogadores_por_mesa INTEGER,
     FOREIGN KEY (evento_id) REFERENCES eventos(id) ON DELETE CASCADE
 );
 
@@ -190,6 +197,91 @@ CREATE TABLE IF NOT EXISTS partidas_competitivas (
     FOREIGN KEY (partida_id) REFERENCES partidas(id) ON DELETE CASCADE,
     FOREIGN KEY (torneio_id) REFERENCES torneios(evento_id)
 );
+
+-- Convidado externo de um torneio. Não cria usuário na plataforma.
+CREATE TABLE IF NOT EXISTS torneio_convidados (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    evento_id INTEGER NOT NULL,
+    nome TEXT NOT NULL,
+    apelido TEXT,
+    observacoes TEXT,
+    criado_por INTEGER,
+    criado_em TEXT NOT NULL DEFAULT (datetime('now')),
+    suplente INTEGER NOT NULL DEFAULT 0 CHECK (suplente IN (0, 1)),
+    ausente INTEGER NOT NULL DEFAULT 0 CHECK (ausente IN (0, 1)),
+    FOREIGN KEY (evento_id) REFERENCES eventos(id) ON DELETE CASCADE,
+    FOREIGN KEY (criado_por) REFERENCES usuarios(id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_torneio_convidados_evento
+    ON torneio_convidados(evento_id);
+
+-- Liga um suplente ao jogador ausente que ele está substituindo.
+CREATE TABLE IF NOT EXISTS torneio_substituicoes (
+    evento_id INTEGER NOT NULL,
+    suplente_chave TEXT NOT NULL,
+    ausente_chave TEXT NOT NULL,
+    PRIMARY KEY (evento_id, suplente_chave),
+    UNIQUE (evento_id, ausente_chave),
+    FOREIGN KEY (evento_id) REFERENCES eventos(id) ON DELETE CASCADE
+);
+
+-- Rodada operacional do torneio.
+CREATE TABLE IF NOT EXISTS torneio_rodadas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    evento_id INTEGER NOT NULL,
+    numero INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'rascunho'
+        CHECK (status IN ('rascunho', 'em_andamento', 'finalizada')),
+    criada_em TEXT NOT NULL DEFAULT (datetime('now')),
+    iniciada_em TEXT,
+    finalizada_em TEXT,
+    FOREIGN KEY (evento_id) REFERENCES eventos(id) ON DELETE CASCADE,
+    UNIQUE (evento_id, numero)
+);
+
+-- Mesa de uma rodada. O resultado fica na partida competitiva vinculada.
+CREATE TABLE IF NOT EXISTS torneio_mesas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    rodada_id INTEGER NOT NULL,
+    numero INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'aguardando'
+        CHECK (status IN ('aguardando', 'em_andamento', 'aguardando_resultado', 'finalizada')),
+    partida_id INTEGER,
+    FOREIGN KEY (rodada_id) REFERENCES torneio_rodadas(id) ON DELETE CASCADE,
+    FOREIGN KEY (partida_id) REFERENCES partidas(id),
+    UNIQUE (rodada_id, numero)
+);
+
+CREATE TABLE IF NOT EXISTS torneio_mesa_lugares (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    mesa_id INTEGER NOT NULL,
+    assento TEXT NOT NULL CHECK (assento IN ('leste', 'sul', 'oeste', 'norte')),
+    participante_id INTEGER,
+    convidado_id INTEGER,
+    FOREIGN KEY (mesa_id) REFERENCES torneio_mesas(id) ON DELETE CASCADE,
+    FOREIGN KEY (participante_id) REFERENCES participantes(usuario_id),
+    FOREIGN KEY (convidado_id) REFERENCES torneio_convidados(id),
+    UNIQUE (mesa_id, assento),
+    CHECK (
+        (participante_id IS NOT NULL AND convidado_id IS NULL)
+        OR (participante_id IS NULL AND convidado_id IS NOT NULL)
+    )
+);
+
+CREATE TABLE IF NOT EXISTS torneio_historico (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    evento_id INTEGER NOT NULL,
+    usuario_id INTEGER,
+    acao TEXT NOT NULL,
+    detalhe TEXT NOT NULL,
+    criado_em TEXT NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY (evento_id) REFERENCES eventos(id) ON DELETE CASCADE,
+    FOREIGN KEY (usuario_id) REFERENCES usuarios(id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_torneio_historico_evento
+    ON torneio_historico(evento_id, id);
 
 -- Partida casual: vínculo ao encontro (ListaPartidas do Encontro)
 CREATE TABLE IF NOT EXISTS partidas_casuais (

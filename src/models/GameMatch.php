@@ -65,6 +65,7 @@ final class GameMatch
                 ON pj.partida_id = p.id
                AND pj.participante_id = :usuario_id
              LEFT JOIN eventos e ON e.id = p.evento_id
+             WHERE p.tipo = \'casual\'
              ORDER BY CASE WHEN pj.validacao = \'pendente\' THEN 0 ELSE 1 END, p.id DESC'
         );
         $stmt->execute([
@@ -100,6 +101,7 @@ final class GameMatch
                     0 AS outros_pendentes
              FROM partidas p
              LEFT JOIN eventos e ON e.id = p.evento_id
+             WHERE p.tipo = \'casual\'
              ORDER BY p.id DESC'
         )->fetchAll();
 
@@ -853,6 +855,66 @@ final class GameMatch
         ksort($ranks);
 
         return array_values($ranks);
+    }
+
+    /**
+     * Confere a soma da mesa com a mesma regra do registro de partidas.
+     * Pontuação inicial × jogadores = soma das pontuações + 1.000 × palitos restantes.
+     *
+     * @param list<int> $pontuacoes
+     * @return array{errors: list<string>, esperada: int, calculada: int, colocacoes: list<int>}
+     */
+    public static function conferirMesa(string $formato, array $pontuacoes, int $inicial, int $palitos): array
+    {
+        $count = matchFormatSeatCount($formato);
+        $errors = [];
+        if (!isset(matchFormatOptions()[$formato]) && !in_array($formato, ['3', '4'], true)) {
+            $errors[] = 'Selecione o tipo de partida.';
+        }
+        if ($inicial < 0) {
+            $errors[] = 'Informe a pontuação inicial com um número inteiro maior ou igual a zero.';
+        }
+        if ($palitos < 0 || $palitos > $count) {
+            $errors[] = 'Selecione a quantidade de palitos de riichi restantes (de 0 a ' . $count . ').';
+        }
+        if (count($pontuacoes) !== $count) {
+            $errors[] = 'Informe a pontuação de todos os jogadores da mesa.';
+        }
+
+        $soma = 0;
+        foreach ($pontuacoes as $indice => $pontuacao) {
+            if (!is_int($pontuacao)) {
+                $errors[] = 'Informe a pontuação do jogador ' . ((int) $indice + 1) . ' com um número inteiro.';
+                continue;
+            }
+            $soma += $pontuacao;
+        }
+
+        $esperada = $inicial * $count;
+        $calculada = $soma + ($palitos * 1000);
+        if ($errors === [] && $calculada !== $esperada) {
+            $errors[] = 'Pontuação inválida! A somatória total é '
+                . formatarPontuacao($calculada)
+                . ' pontos, mas a somatória esperada é '
+                . formatarPontuacao($esperada)
+                . ' pontos.';
+        }
+
+        return [
+            'errors' => $errors,
+            'esperada' => $esperada,
+            'calculada' => $calculada,
+            'colocacoes' => $errors === [] ? self::ranks(array_values($pontuacoes)) : [],
+        ];
+    }
+
+    /**
+     * @param list<int> $scores
+     * @return list<int>
+     */
+    public static function colocacoes(array $scores): array
+    {
+        return self::ranks(array_values($scores));
     }
 
     /**

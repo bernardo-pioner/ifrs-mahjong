@@ -362,11 +362,21 @@ final class Event
             "SELECT COUNT(*) FROM evento_participantes
              WHERE evento_id = :id
                AND status = 'aprovado'
-               AND suplente = 0"
+               AND suplente = 0
+               AND ausente = 0"
         );
         $stmt->execute([':id' => $eventoId]);
+        $total = (int) $stmt->fetchColumn();
 
-        return (int) $stmt->fetchColumn();
+        $convidados = db()->prepare(
+            "SELECT COUNT(*) FROM torneio_convidados
+             WHERE evento_id = :id
+               AND suplente = 0
+               AND ausente = 0"
+        );
+        $convidados->execute([':id' => $eventoId]);
+
+        return $total + (int) $convidados->fetchColumn();
     }
 
     public static function hasCapacity(array $evento): bool
@@ -405,12 +415,26 @@ final class Event
              FROM evento_participantes
              WHERE status = 'aprovado'
                AND suplente = 0
+               AND ausente = 0
                AND evento_id IN ($placeholders)
              GROUP BY evento_id"
         );
         $stmt->execute($ids);
         foreach ($stmt->fetchAll() as $row) {
             $ocupadas[(int) $row['evento_id']] = (int) $row['total'];
+        }
+        $stmt = db()->prepare(
+            "SELECT evento_id, COUNT(*) AS total
+             FROM torneio_convidados
+             WHERE suplente = 0
+               AND ausente = 0
+               AND evento_id IN ($placeholders)
+             GROUP BY evento_id"
+        );
+        $stmt->execute($ids);
+        foreach ($stmt->fetchAll() as $row) {
+            $id = (int) $row['evento_id'];
+            $ocupadas[$id] = ($ocupadas[$id] ?? 0) + (int) $row['total'];
         }
 
         $limites = [];
@@ -580,6 +604,7 @@ final class Event
                 p.nivel AS level,
                 ep.status,
                 ep.suplente,
+                ep.ausente,
                 ep.inscrito_em,
                 pg.id AS pagamento_id,
                 pg.valor AS pagamento_valor,
@@ -1528,6 +1553,9 @@ public static function upsertPaymentProof(
 
         if (($participation['status'] ?? '') === 'cancelado') {
             return ['ok' => false, 'error' => 'Não é possível alterar uma inscrição cancelada.'];
+        }
+        if ((int) ($participation['ausente'] ?? 0) === 1) {
+            return ['ok' => false, 'error' => 'Um jogador ausente não muda a tag de suplente.'];
         }
 
         $jaSuplente = (int) ($participation['suplente'] ?? 0) === 1;

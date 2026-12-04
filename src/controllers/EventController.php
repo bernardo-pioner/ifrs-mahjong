@@ -161,7 +161,7 @@ final class EventController extends Controller
 
     public function showTournament(string $id): void
     {
-        $user = $this->requireAuth();
+        $this->requireAuth();
         if (!ctype_digit($id) || (int) $id <= 0) {
             http_response_code(404);
             echo 'Torneio não encontrado.';
@@ -175,20 +175,7 @@ final class EventController extends Controller
             return;
         }
 
-        $evento['dias'] = Event::daysFor((int) $evento['id']);
-        $proxima = Event::dataMaisProxima($evento);
-        if ($proxima !== null) {
-            $evento['data_inicio'] = $proxima;
-        }
-
-        $this->view('tournaments/show', [
-            'title' => (string) $evento['titulo'],
-            'user' => $user,
-            'currentPath' => '/torneios',
-            'evento' => $evento,
-            'details' => Event::typeDetails($evento),
-            'partidas' => GameMatch::forEvent((int) $evento['id']),
-        ]);
+        redirect('/torneios/' . (int) $evento['id'] . '/gerenciar');
     }
 
     public function createTournament(): void
@@ -643,6 +630,9 @@ final class EventController extends Controller
 
         $details = Event::typeDetails($evento);
         $participantes = Event::listParticipants((int) $id, (int) $user['id']);
+        if (($evento['tipo'] ?? '') === 'torneio') {
+            $participantes = TournamentOps::complementarInscritos((int) $id, $participantes);
+        }
         $minhaParticipacao = Event::findParticipation((int) $id, (int) $user['id']);
         $meuPagamento = Event::findPayment((int) $id, (int) $user['id']);
         $vagasOcupadas = Event::countActiveParticipants((int) $id);
@@ -694,6 +684,12 @@ final class EventController extends Controller
             $participante['member_since'] = formatMemberSince($participante['created_at'] ?? null);
             $participante['level_label'] = $levelLabels[$level] ?? '';
             unset($participante['comprovante'], $participante['photo'], $participante['created_at']);
+            if (
+                $minhaParticipacao !== null
+                && (int) ($participante['usuario_id'] ?? 0) === $userId
+            ) {
+                $minhaParticipacao['substitui_nome'] = (string) ($participante['substitui_nome'] ?? '');
+            }
         }
         unset($participante);
 

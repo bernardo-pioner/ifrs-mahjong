@@ -113,6 +113,22 @@ function formatarPontuacao(int|string|null $valor): string
     return number_format((int) $valor, 0, ',', '.');
 }
 
+/** Pontuação de classificação em milhares, com uma casa: 42300 vira +42.3. */
+function formatarPontuacaoMilhar(int|string|null $valor): string
+{
+    if ($valor === null || $valor === '') {
+        return '—';
+    }
+
+    $numero = ((int) $valor) / 1000;
+    $texto = number_format($numero, 1, '.', '');
+    if ($numero > 0) {
+        return '+' . $texto;
+    }
+
+    return $texto;
+}
+
 function redirect(string $path): never
 {
     header('Location: ' . $path);

@@ -347,6 +347,16 @@ function applyCompatibleSchemaUpdates(PDO $pdo): bool
              CHECK (suplente IN (0, 1))'
         );
         $changed = true;
+        $inscricoes['suplente'] = true;
+    }
+
+    if ($inscricoes !== null && !isset($inscricoes['ausente'])) {
+        $pdo->exec(
+            'ALTER TABLE evento_participantes
+             ADD COLUMN ausente INTEGER NOT NULL DEFAULT 0
+             CHECK (ausente IN (0, 1))'
+        );
+        $changed = true;
     }
 
     if (atualizarPartidasEvento($pdo)) {
@@ -393,7 +403,147 @@ function applyCompatibleSchemaUpdates(PDO $pdo): bool
         );
     }
 
+    garantirPainelTorneio($pdo);
+
     return $changed || true;
+}
+
+function garantirPainelTorneio(PDO $pdo): void
+{
+    $torneios = tableColumns($pdo, 'torneios');
+    if ($torneios !== null) {
+        if (!isset($torneios['pontuacao_inicial'])) {
+            $pdo->exec('ALTER TABLE torneios ADD COLUMN pontuacao_inicial INTEGER NOT NULL DEFAULT 25000');
+        }
+        if (!isset($torneios['pontuacao_retorno'])) {
+            $pdo->exec('ALTER TABLE torneios ADD COLUMN pontuacao_retorno INTEGER NOT NULL DEFAULT 30000');
+        }
+        if (!isset($torneios['uma'])) {
+            $pdo->exec('ALTER TABLE torneios ADD COLUMN uma TEXT');
+        }
+        if (!isset($torneios['oka'])) {
+            $pdo->exec('ALTER TABLE torneios ADD COLUMN oka INTEGER');
+        }
+        if (!isset($torneios['criterio_desempate'])) {
+            $pdo->exec("ALTER TABLE torneios ADD COLUMN criterio_desempate TEXT NOT NULL DEFAULT 'pontuacao'");
+        }
+        if (!isset($torneios['jogadores_por_mesa'])) {
+            $pdo->exec('ALTER TABLE torneios ADD COLUMN jogadores_por_mesa INTEGER');
+        }
+    }
+
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS torneio_convidados (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            evento_id INTEGER NOT NULL,
+            nome TEXT NOT NULL,
+            apelido TEXT,
+            observacoes TEXT,
+            criado_por INTEGER,
+            criado_em TEXT NOT NULL DEFAULT (datetime(\'now\')),
+            suplente INTEGER NOT NULL DEFAULT 0 CHECK (suplente IN (0, 1)),
+            ausente INTEGER NOT NULL DEFAULT 0 CHECK (ausente IN (0, 1)),
+            FOREIGN KEY (evento_id) REFERENCES eventos(id) ON DELETE CASCADE,
+            FOREIGN KEY (criado_por) REFERENCES usuarios(id)
+        )'
+    );
+    $convidados = tableColumns($pdo, 'torneio_convidados');
+    if ($convidados !== null && !isset($convidados['suplente'])) {
+        $pdo->exec(
+            'ALTER TABLE torneio_convidados
+             ADD COLUMN suplente INTEGER NOT NULL DEFAULT 0
+             CHECK (suplente IN (0, 1))'
+        );
+    }
+    if ($convidados !== null && !isset($convidados['ausente'])) {
+        $pdo->exec(
+            'ALTER TABLE torneio_convidados
+             ADD COLUMN ausente INTEGER NOT NULL DEFAULT 0
+             CHECK (ausente IN (0, 1))'
+        );
+    }
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS torneio_substituicoes (
+            evento_id INTEGER NOT NULL,
+            suplente_chave TEXT NOT NULL,
+            ausente_chave TEXT NOT NULL,
+            PRIMARY KEY (evento_id, suplente_chave),
+            UNIQUE (evento_id, ausente_chave),
+            FOREIGN KEY (evento_id) REFERENCES eventos(id) ON DELETE CASCADE
+        )'
+    );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS torneio_rodadas (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            evento_id INTEGER NOT NULL,
+            numero INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT \'rascunho\'
+                CHECK (status IN (\'rascunho\', \'em_andamento\', \'finalizada\')),
+            criada_em TEXT NOT NULL DEFAULT (datetime(\'now\')),
+            iniciada_em TEXT,
+            finalizada_em TEXT,
+            FOREIGN KEY (evento_id) REFERENCES eventos(id) ON DELETE CASCADE,
+            UNIQUE (evento_id, numero)
+        )'
+    );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS torneio_mesas (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            rodada_id INTEGER NOT NULL,
+            numero INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT \'aguardando\'
+                CHECK (status IN (\'aguardando\', \'em_andamento\', \'aguardando_resultado\', \'finalizada\')),
+            partida_id INTEGER,
+            FOREIGN KEY (rodada_id) REFERENCES torneio_rodadas(id) ON DELETE CASCADE,
+            FOREIGN KEY (partida_id) REFERENCES partidas(id),
+            UNIQUE (rodada_id, numero)
+        )'
+    );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS torneio_mesa_lugares (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            mesa_id INTEGER NOT NULL,
+            assento TEXT NOT NULL CHECK (assento IN (\'leste\', \'sul\', \'oeste\', \'norte\')),
+            participante_id INTEGER,
+            convidado_id INTEGER,
+            FOREIGN KEY (mesa_id) REFERENCES torneio_mesas(id) ON DELETE CASCADE,
+            FOREIGN KEY (participante_id) REFERENCES participantes(usuario_id),
+            FOREIGN KEY (convidado_id) REFERENCES torneio_convidados(id),
+            UNIQUE (mesa_id, assento),
+            CHECK (
+                (participante_id IS NOT NULL AND convidado_id IS NULL)
+                OR (participante_id IS NULL AND convidado_id IS NOT NULL)
+            )
+        )'
+    );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS torneio_historico (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            evento_id INTEGER NOT NULL,
+            usuario_id INTEGER,
+            acao TEXT NOT NULL,
+            detalhe TEXT NOT NULL,
+            criado_em TEXT NOT NULL DEFAULT (datetime(\'now\')),
+            FOREIGN KEY (evento_id) REFERENCES eventos(id) ON DELETE CASCADE,
+            FOREIGN KEY (usuario_id) REFERENCES usuarios(id)
+        )'
+    );
+
+    $jogadores = tableColumns($pdo, 'partida_jogadores');
+    if ($jogadores !== null) {
+        if (!isset($jogadores['convidado_id'])) {
+            $pdo->exec('ALTER TABLE partida_jogadores ADD COLUMN convidado_id INTEGER');
+        }
+        if (!isset($jogadores['uma'])) {
+            $pdo->exec('ALTER TABLE partida_jogadores ADD COLUMN uma INTEGER');
+        }
+        if (!isset($jogadores['oka'])) {
+            $pdo->exec('ALTER TABLE partida_jogadores ADD COLUMN oka INTEGER');
+        }
+        if (!isset($jogadores['pontuacao_competitiva'])) {
+            $pdo->exec('ALTER TABLE partida_jogadores ADD COLUMN pontuacao_competitiva INTEGER');
+        }
+    }
 }
 
 function atualizarPartidasEvento(PDO $pdo): bool

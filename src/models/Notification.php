@@ -370,7 +370,8 @@ final class Notification
                AND pj.participante_id = :usuario_id
                AND pj.validacao = 'confirmada'
              LEFT JOIN eventos e ON e.id = p.evento_id
-             WHERE NOT EXISTS (
+             WHERE p.tipo = 'casual'
+               AND NOT EXISTS (
                  SELECT 1
                  FROM notificacoes n
                  WHERE n.usuario_id = :usuario_aviso

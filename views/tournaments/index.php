@@ -91,7 +91,7 @@ $renderLinha = static function (array $evento) use ($partesData): void {
         eventModalidadeLabel($evento['modalidade'] ?? null),
     ]);
     ?>
-    <a class="event-row" href="/torneios/<?= (int) $evento['id'] ?>">
+    <a class="event-row" href="/torneios/<?= (int) $evento['id'] ?>/gerenciar">
         <time <?= $quando['iso'] !== '' ? 'datetime="' . e($quando['iso']) . '"' : '' ?>>
             <span class="event-date-day"><?= e($quando['dia']) ?></span>
             <?php if ($quando['mes'] !== ''): ?>

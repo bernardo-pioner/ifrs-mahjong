@@ -49,8 +49,11 @@ arsort($pontuacaoPorJogador);
 ?>
 
 <section class="event-form-page event-show-page">
-    <header class="event-form-header">
+    <header class="event-form-header ops-show-head">
         <a class="page-back" href="/torneios">← Voltar para torneios</a>
+        <?php if (!empty($podeGerenciar)): ?>
+            <a class="button button-primary" href="/torneios/<?= (int) $evento['id'] ?>/gerenciar">Gerenciar torneio</a>
+        <?php endif; ?>
     </header>
 
     <article class="event-form-card">
@@ -129,12 +132,71 @@ arsort($pontuacaoPorJogador);
 
         <section class="tournament-section">
             <h2>Chaves</h2>
-            <p class="event-participants-empty">As chaves deste torneio ainda não foram definidas.</p>
+            <?php $rodadaPublica = $ops['rodada'] ?? null; ?>
+            <?php if (empty($rodadaPublica['mesas'])): ?>
+                <p class="event-participants-empty">As chaves deste torneio ainda não foram definidas.</p>
+            <?php else: ?>
+                <p class="ops-note">Rodada <?= (int) $rodadaPublica['numero'] ?></p>
+                <div class="ops-tables">
+                    <?php foreach ($rodadaPublica['mesas'] as $mesa): ?>
+                        <article class="ops-table">
+                            <header>
+                                <strong>Mesa <?= (int) $mesa['numero'] ?></strong>
+                                <span class="ops-pill is-<?= e((string) $mesa['status']) ?>"><?= e(match ($mesa['status']) {
+                                    'em_andamento' => 'Em andamento',
+                                    'aguardando_resultado' => 'Aguardando resultado',
+                                    'finalizada' => 'Finalizada',
+                                    default => 'Aguardando início',
+                                }) ?></span>
+                            </header>
+                            <ul>
+                                <?php foreach ($mesa['lugares'] as $lugar): ?>
+                                    <li>
+                                        <span><?= e(TournamentOps::rotulosAssento()[$lugar['assento']] ?? '') ?></span>
+                                        <span><?= $lugar['nome'] !== '' ? e((string) $lugar['nome']) : '—' ?></span>
+                                        <?php if ($lugar['origem'] === 'convidado'): ?><em>Convidado</em><?php endif; ?>
+                                    </li>
+                                <?php endforeach; ?>
+                            </ul>
+                        </article>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
         </section>
 
         <section class="tournament-section">
             <h2>Pontuações</h2>
-            <?php if ($pontuacaoPorJogador === []): ?>
+            <?php $classificacaoPublica = array_values(array_filter(
+                $ops['classificacao'] ?? [],
+                static fn (array $linha): bool => (int) ($linha['partidas'] ?? 0) > 0
+            )); ?>
+            <?php if ($classificacaoPublica !== []): ?>
+                <div class="table-wrap">
+                    <table class="data-table ops-scores">
+                        <thead>
+                            <tr>
+                                <th>Pos.</th>
+                                <th>Jogador</th>
+                                <th>Competitiva</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($classificacaoPublica as $linha): ?>
+                                <tr>
+                                    <td><?= (int) $linha['posicao'] ?>º</td>
+                                    <td>
+                                        <?= e((string) $linha['nome']) ?>
+                                        <?php if (($linha['origem'] ?? '') === 'convidado'): ?>
+                                            <em class="ops-guest">Convidado</em>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td><?= e(formatarPontuacaoMilhar((int) $linha['competitiva'])) ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php elseif ($pontuacaoPorJogador === []): ?>
                 <p class="event-participants-empty">As pontuações deste torneio ainda não foram publicadas.</p>
             <?php else: ?>
                 <div class="table-wrap match-scoreboard">
@@ -160,7 +222,24 @@ arsort($pontuacaoPorJogador);
 
         <section class="tournament-section">
             <h2>Placar</h2>
-            <?php if ($partidas === []): ?>
+            <?php $placarPublico = $ops['placar'] ?? []; ?>
+            <?php if ($placarPublico !== []): ?>
+                <div class="event-match-list">
+                    <?php foreach ($placarPublico as $mesa): ?>
+                        <article class="event-match-card">
+                            <p class="ops-note">Rodada <?= (int) $mesa['rodada_numero'] ?> · Mesa <?= (int) $mesa['numero'] ?></p>
+                            <div class="event-match-table">
+                                <?php foreach ($mesa['lugares'] as $lugar): ?>
+                                    <?php if ($lugar['nome'] === ''): continue; endif; ?>
+                                    <span class="event-match-place"><?= $lugar['colocacao'] === null ? '—' : e((string) $lugar['colocacao']) . 'º' ?></span>
+                                    <span class="event-match-name"><?= e((string) $lugar['nome']) ?></span>
+                                    <span class="event-match-score"><?= e(formatarPontuacao($lugar['pontuacao'])) ?></span>
+                                <?php endforeach; ?>
+                            </div>
+                        </article>
+                    <?php endforeach; ?>
+                </div>
+            <?php elseif ($partidas === []): ?>
                 <p class="event-participants-empty">Ainda não há partidas neste torneio.</p>
             <?php else: ?>
                 <div class="event-match-list">

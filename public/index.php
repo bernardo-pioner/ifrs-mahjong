@@ -14,6 +14,7 @@ require dirname(__DIR__) . '/src/bootstrap.php';
 $auth = new AuthController();
 $dashboard = new DashboardController();
 $events = new EventController();
+$tournaments = new TournamentController();
 $matches = new MatchController();
 $rankings = new RankingController();
 $users = new UserController();
@@ -72,6 +73,8 @@ $router->get('/rankings', [$rankings, 'index']);
 $router->get('/torneios', [$events, 'tournaments']);
 $router->get('/torneios/novo', [$events, 'createTournament']);
 $router->post('/torneios/novo', [$events, 'storeTournament']);
+$router->get('/torneios/{id}/gerenciar', [$tournaments, 'manage']);
+$router->post('/torneios/{id}/gerenciar', [$tournaments, 'act']);
 $router->get('/torneios/{id}', [$events, 'showTournament']);
 
 $router->get('/usuarios', [$users, 'index']);
