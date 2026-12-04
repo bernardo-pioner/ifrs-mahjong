@@ -179,6 +179,9 @@ document.addEventListener('DOMContentLoaded', function () {
         }
         painelEmojis.hidden = true;
         botaoEmojis.setAttribute('aria-expanded', 'false');
+        if (typeof limparBuscaEmoji === 'function') {
+            limparBuscaEmoji();
+        }
     }
 
     function inserirEmoji(emoji) {
@@ -258,16 +261,33 @@ document.addEventListener('DOMContentLoaded', function () {
         return;
     }
 
+    const listaEmojis = document.getElementById('emoji-picker-results') || painelEmojis;
+    const campoBuscaEmoji = document.getElementById('emoji-search');
+    const vazioBuscaEmoji = document.getElementById('emoji-picker-empty');
     let painelMontado = false;
     let painelMontando = false;
+    let buscaEmoji = '';
     const glifoDisponivel = criarTesteDeGlifo();
+
+    function normalizarBusca(texto) {
+        return String(texto || '')
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .trim();
+    }
 
     function criarBotaoEmoji(item) {
         const botao = document.createElement('button');
+        const nome = item.n || item.c;
         botao.type = 'button';
         botao.textContent = item.c;
-        botao.setAttribute('aria-label', item.n || item.c);
-        botao.title = item.n || item.c;
+        botao.setAttribute('aria-label', nome);
+        botao.title = nome;
+        botao.dataset.emojiName = normalizarBusca(nome);
+        if (item.c === '\u{1F004}') {
+            botao.className = 'emoji-picker-color';
+        }
         botao.addEventListener('mousedown', function (event) {
             event.preventDefault();
         });
@@ -275,6 +295,40 @@ document.addEventListener('DOMContentLoaded', function () {
             inserirEmoji(item.c);
         });
         return botao;
+    }
+
+    function filtrarEmojis() {
+        const termo = normalizarBusca(buscaEmoji);
+        const titulos = listaEmojis.querySelectorAll('.emoji-picker-title');
+        const grades = listaEmojis.querySelectorAll('.emoji-picker-grid');
+        let visiveis = 0;
+
+        for (let i = 0; i < grades.length; i++) {
+            const grade = grades[i];
+            const titulo = titulos[i] || null;
+            let grupoVisivel = 0;
+            const botoes = grade.querySelectorAll('button');
+            for (let j = 0; j < botoes.length; j++) {
+                const botao = botoes[j];
+                const nome = botao.dataset.emojiName || normalizarBusca(botao.getAttribute('aria-label') || '');
+                const mostra = termo === '' || nome.indexOf(termo) !== -1;
+                botao.hidden = !mostra;
+                if (mostra) {
+                    grupoVisivel += 1;
+                    visiveis += 1;
+                }
+            }
+            grade.hidden = grupoVisivel === 0;
+            if (titulo) {
+                titulo.hidden = grupoVisivel === 0;
+            }
+        }
+
+        const semResultados = termo !== '' && visiveis === 0 && painelMontado;
+        listaEmojis.hidden = semResultados;
+        if (vazioBuscaEmoji) {
+            vazioBuscaEmoji.hidden = !semResultados;
+        }
     }
 
     function montarPainel() {
@@ -296,8 +350,11 @@ document.addEventListener('DOMContentLoaded', function () {
                 return;
             }
             if (grade.childElementCount && tituloPendente) {
-                painelEmojis.appendChild(tituloPendente);
-                painelEmojis.appendChild(grade);
+                listaEmojis.appendChild(tituloPendente);
+                listaEmojis.appendChild(grade);
+                if (buscaEmoji) {
+                    filtrarEmojis();
+                }
             }
             grade = null;
             fontes = null;
@@ -326,6 +383,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     concluirGrupo();
                     painelMontado = true;
                     painelMontando = false;
+                    filtrarEmojis();
                     return;
                 }
 
@@ -395,6 +453,14 @@ document.addEventListener('DOMContentLoaded', function () {
         };
     }
 
+    function limparBuscaEmoji() {
+        buscaEmoji = '';
+        if (campoBuscaEmoji) {
+            campoBuscaEmoji.value = '';
+        }
+        filtrarEmojis();
+    }
+
     botaoEmojis.addEventListener('mousedown', function (event) {
         event.preventDefault();
     });
@@ -404,9 +470,39 @@ document.addEventListener('DOMContentLoaded', function () {
         painelEmojis.hidden = !aberto;
         botaoEmojis.setAttribute('aria-expanded', aberto ? 'true' : 'false');
         if (aberto) {
-            editor.focus();
+            guardarSelecao();
+            if (campoBuscaEmoji) {
+                campoBuscaEmoji.focus();
+                campoBuscaEmoji.select();
+            } else {
+                editor.focus();
+            }
         }
     });
+
+    if (campoBuscaEmoji) {
+        campoBuscaEmoji.addEventListener('mousedown', function (event) {
+            event.stopPropagation();
+        });
+        campoBuscaEmoji.addEventListener('input', function () {
+            buscaEmoji = campoBuscaEmoji.value;
+            filtrarEmojis();
+        });
+        campoBuscaEmoji.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+            }
+            if (event.key === 'Escape') {
+                if (campoBuscaEmoji.value !== '') {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    limparBuscaEmoji();
+                    return;
+                }
+                fecharEmojis();
+            }
+        });
+    }
 
     document.addEventListener('click', function (event) {
         if (!painelEmojis.hidden && !painelEmojis.contains(event.target) && event.target !== botaoEmojis) {
@@ -414,7 +510,10 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     });
     document.addEventListener('keydown', function (event) {
-        if (event.key === 'Escape') {
+        if (event.key === 'Escape' && !painelEmojis.hidden) {
+            if (campoBuscaEmoji && document.activeElement === campoBuscaEmoji && campoBuscaEmoji.value !== '') {
+                return;
+            }
             fecharEmojis();
         }
     });

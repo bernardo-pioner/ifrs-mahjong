@@ -317,7 +317,19 @@ function eventDayValue(array $dia, string $key, string $default = ''): string
                         title="Emojis"
                     >😊</button>
                 </div>
-                <div class="emoji-picker" id="emoji-picker" hidden></div>
+                <div class="emoji-picker" id="emoji-picker" hidden>
+                    <div class="emoji-picker-search">
+                        <input
+                            type="search"
+                            id="emoji-search"
+                            placeholder="Buscar por nome"
+                            aria-label="Buscar emoji por nome"
+                            autocomplete="off"
+                        >
+                    </div>
+                    <div class="emoji-picker-results" id="emoji-picker-results"></div>
+                    <p class="emoji-picker-empty" id="emoji-picker-empty" hidden>Nenhum emoji encontrado.</p>
+                </div>
                 <div
                     id="descricao-editor"
                     class="rich-text-body"
