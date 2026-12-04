@@ -3,6 +3,10 @@
 /** @var array{errors: list<string>, formato: string, jogadores: list<array<string, mixed>>} $preview */
 
 $eventoId = (int) $evento['id'];
+$partidaId = (int) ($partidaId ?? 0);
+$editarUrl = $partidaId > 0
+    ? '/eventos/' . $eventoId . '/partidas/' . $partidaId . '/editar?editar=1'
+    : '/eventos/' . $eventoId . '/partidas/nova?editar=1';
 $formato = (string) ($preview['formato'] ?? '');
 $modalidade = isset(matchFormatOptions()[$formato])
     ? eventModalidadeLabel($formato)
@@ -128,7 +132,7 @@ $jogadores = $preview['jogadores'] ?? [];
                 <?= csrfField() ?>
                 <button class="button button-secondary" type="submit">Cancelar</button>
             </form>
-            <a class="button button-secondary" href="/eventos/<?= $eventoId ?>/partidas/nova?editar=1">Editar</a>
+            <a class="button button-secondary" href="<?= e($editarUrl) ?>">Editar</a>
             <?php if ($errors === []): ?>
                 <form
                     id="match-save-form"

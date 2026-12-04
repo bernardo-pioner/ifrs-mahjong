@@ -12,6 +12,8 @@ $pontuacaoInicial = (string) ($old['pontuacao_inicial'] ?? '');
 $palitosRiichi = (string) ($old['palitos_riichi'] ?? '0');
 $seats = $old['seats'] ?? [];
 $eventoId = (int) $evento['id'];
+$partidaId = (int) ($partidaId ?? 0);
+$editando = $partidaId > 0;
 $userId = (int) ($user['id'] ?? 0);
 $selfName = trim((string) ($user['username'] ?? ''));
 $selfRealName = trim((string) ($user['name'] ?? ''));
@@ -28,7 +30,7 @@ foreach ($choices as $choice) {
     <header class="event-form-header">
         <div class="page-title-row">
             <a class="page-back" href="/eventos/<?= $eventoId ?>">← Voltar para o evento</a>
-            <h1>Registrar partida</h1>
+            <h1><?= $editando ? 'Editar partida' : 'Registrar partida' ?></h1>
         </div>
         <p><?= e((string) $evento['titulo']) ?></p>
     </header>
@@ -49,7 +51,7 @@ foreach ($choices as $choice) {
             </div>
         <?php endif; ?>
 
-        <form class="event-form-card" method="post" action="/eventos/<?= $eventoId ?>/partidas/nova" id="match-form">
+        <form class="event-form-card" method="post" action="/eventos/<?= $eventoId ?>/partidas/<?= $editando ? $partidaId . '/editar' : 'nova' ?>" id="match-form">
             <?= csrfField() ?>
 
             <div class="form-field">

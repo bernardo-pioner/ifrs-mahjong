@@ -57,6 +57,7 @@ $router->post('/eventos/{id}/participantes/{participanteId}/remover', [$events, 
 $router->post('/eventos/{id}/excluir', [$events, 'destroy']);
 $router->get('/partidas', [$matches, 'index']);
 $router->post('/partidas/{id}/validar', [$matches, 'validate']);
+$router->post('/partidas/{id}/aprovar', [$matches, 'approve']);
 $router->post('/partidas/{id}/contestar', [$matches, 'contest']);
 $router->get('/partidas/{id}', [$matches, 'show']);
 $router->get('/eventos/{id}/partidas/nova', [$matches, 'create']);
@@ -64,6 +65,8 @@ $router->post('/eventos/{id}/partidas/nova', [$matches, 'store']);
 $router->get('/eventos/{id}/partidas/revisao', [$matches, 'review']);
 $router->post('/eventos/{id}/partidas/salvar', [$matches, 'confirm']);
 $router->post('/eventos/{id}/partidas/cancelar', [$matches, 'discard']);
+$router->get('/eventos/{id}/partidas/{partidaId}/editar', [$matches, 'edit']);
+$router->post('/eventos/{id}/partidas/{partidaId}/editar', [$matches, 'storeEdit']);
 $router->post('/eventos/{id}/partidas/{partidaId}/excluir', [$matches, 'destroy']);
 $router->get('/rankings', [$rankings, 'index']);
 

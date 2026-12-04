@@ -586,8 +586,23 @@ $inscricaoAguarde = (int) ($inscricaoAguarde ?? 0);
                     <p class="event-participants-empty">Nenhuma partida registrada neste evento.</p>
                 <?php else: ?>
                         <?php foreach ($partidas as $partida): ?>
-                            <?php $partidaPropria = (int) ($partida['registrado_por'] ?? 0) === $userId; ?>
-                            <article class="event-match-card<?= $partidaPropria ? ' is-owned' : '' ?>">
+                            <?php
+                            $partidaPropria = (int) ($partida['registrado_por'] ?? 0) === $userId;
+                            $partidaEditavel = $partidaPropria && !empty($partida['editavel']);
+                            ?>
+                            <article class="event-match-card<?= $partidaPropria ? ' is-owned' : '' ?><?= $partidaEditavel ? ' is-editable' : '' ?>">
+                                <?php if ($partidaEditavel): ?>
+                                    <a
+                                        class="event-match-edit"
+                                        href="/eventos/<?= $eventoId ?>/partidas/<?= (int) $partida['id'] ?>/editar"
+                                        aria-label="Editar partida"
+                                    >
+                                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                                            <path d="M4 16.5V20h3.5L18.8 8.7l-3.5-3.5L4 16.5z"></path>
+                                            <path d="M13.8 6.7l3.5 3.5"></path>
+                                        </svg>
+                                    </a>
+                                <?php endif; ?>
                                 <?php if ($partidaPropria): ?>
                                     <button
                                         type="button"

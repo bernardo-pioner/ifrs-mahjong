@@ -529,11 +529,28 @@ final class Notification
         $item = [
             'chave' => 'contestar-partida:' . $partidaId . ':' . $contestanteId,
             'tipo' => 'partida',
-            'text' => $contestante . ' não aprovou a participação' . $onde . '. Motivo: ' . $motivo,
+            'text' => $contestante . ' contestou a pontuação' . $onde . '. Motivo: ' . $motivo,
             'href' => $href,
             'at' => date('Y-m-d H:i:s'),
         ];
-        self::deliver($criadorId, $item);
+        $stmt = db()->prepare(
+            'INSERT INTO notificacoes (usuario_id, chave, tipo, texto, href, ocorrido_em, email_enviado)
+             VALUES (:usuario_id, :chave, :tipo, :texto, :href, :ocorrido_em, 0)
+             ON CONFLICT(usuario_id, chave) DO UPDATE SET
+                texto = excluded.texto,
+                href = excluded.href,
+                ocorrido_em = excluded.ocorrido_em,
+                dispensada_em = NULL,
+                email_enviado = 0'
+        );
+        $stmt->execute([
+            ':usuario_id' => $criadorId,
+            ':chave' => $item['chave'],
+            ':tipo' => $item['tipo'],
+            ':texto' => $item['text'],
+            ':href' => $item['href'],
+            ':ocorrido_em' => $item['at'],
+        ]);
         if (self::email($criadorId, $item)) {
             $stmt = db()->prepare(
                 'UPDATE notificacoes
